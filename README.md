@@ -12,22 +12,17 @@ python3 -m http.server 8000 --directory docs
 
 Poi apri `http://localhost:8000`.
 
-## Aggiornamento dati
+## Aggiornamento dati (da dicembre 2026)
 
-Metodo semplice su Mac:
+La fonte dei dati è il Foglio Google **Calottino Avionici – Gestione** (cartella Drive "Calottino Avionici"):
 
-1. Salva il file `calottino_categoria_gestione.xlsx`.
-2. Pubblica la modifica con GitHub Desktop: `Commit` e poi `Push origin`.
-3. GitHub Actions converte l'Excel in `docs/data.json` e pubblica `docs/` su GitHub Pages.
-4. Dopo 1-2 minuti aggiorna la pagina del sito.
+https://docs.google.com/spreadsheets/d/1-ch7xASWBDw6jYwldzQ-wLCqknyzoGAPvJZdrqe9oIQ/edit
 
-Il link resta sempre:
-
-`https://angelolosito.github.io/calottino-avionici-154/`
-
-Il sito legge `docs/data.json`, generato automaticamente dal workflow `.github/workflows/deploy-pages.yml`.
-
-Se non hai internet, il salvataggio Excel resta solo sul Mac e GitHub Actions non può partire. Appena torna la connessione, fai `Commit` e `Push origin` da GitHub Desktop; in alternativa apri la tab `Actions` del repository e rilancia manualmente il workflow `Aggiorna sito da Excel`.
+- Il foglio è condiviso "chiunque abbia il link: lettore", così il sito può leggerlo.
+- Il sito (`docs/sheets-data.js`) scarica i fogli in CSV a ogni apertura e ricalcola riepiloghi, cassa e magazzino. Ogni modifica al foglio compare subito: non servono commit, push o GitHub Actions.
+- Le modifiche si fanno direttamente sul Foglio Google oppure chiedendole a Claude in chat (es. "Losito ha acquistato 2 patch a 10 €").
+- `docs/data.json` resta solo come riserva (se Google non risponde) e come fonte dello statuto.
+- Il file `calottino_categoria_gestione.xlsx` e lo script `aggiorna_sito.command` sono la vecchia procedura: non vanno più aggiornati.
 
 ## Pubblicazione gratis con link stabile
 

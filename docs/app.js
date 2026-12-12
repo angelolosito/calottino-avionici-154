@@ -20,9 +20,20 @@ async function init() {
   document.querySelector("#reloadDataButton")?.addEventListener("click", () => window.location.reload());
 
   try {
-    const response = await fetch(DATA_URL, { cache: "no-store" });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    siteData = await response.json();
+    let baseData = null;
+    try {
+      const response = await fetch(DATA_URL, { cache: "no-store" });
+      if (response.ok) baseData = await response.json();
+    } catch {
+      // data.json serve solo come riserva e per lo statuto.
+    }
+    try {
+      siteData = await window.loadSheetData(baseData);
+    } catch (sheetError) {
+      console.warn("Foglio Google non raggiungibile, uso data.json", sheetError);
+      if (!baseData) throw sheetError;
+      siteData = baseData;
+    }
     saveCachedData(siteData);
     memberRows = siteData.excel.people.rows;
     hideDataBanner();
