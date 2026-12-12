@@ -1,33 +1,30 @@
 # Calottino Avionici 154
 
-Sito statico in sola lettura per consultare dati del calottino, quote, patch, spese e statuto.
+Sito statico in sola lettura con la dashboard del calottino: quote, patch, vendite, spese, andamento e statuto.
 
-## Anteprima locale
+Link: https://angelolosito.github.io/calottino-avionici-154/
 
-```bash
-python3 -m pip install -r requirements.txt
-python3 scripts/excel_to_json.py
-python3 -m http.server 8000 --directory docs
-```
+## Da dove vengono i dati
 
-Poi apri `http://localhost:8000`.
-
-## Aggiornamento dati (da dicembre 2026)
-
-La fonte dei dati è il Foglio Google **Calottino Avionici – Gestione** (cartella Drive "Calottino Avionici"):
+L'unica fonte è il Foglio Google **Calottino Avionici – Gestione** (cartella Drive "Calottino Avionici"):
 
 https://docs.google.com/spreadsheets/d/1-ch7xASWBDw6jYwldzQ-wLCqknyzoGAPvJZdrqe9oIQ/edit
 
 - Il foglio è condiviso "chiunque abbia il link: lettore", così il sito può leggerlo.
-- Il sito (`docs/sheets-data.js`) scarica i fogli in CSV a ogni apertura e ricalcola riepiloghi, cassa e magazzino. Ogni modifica al foglio compare subito: non servono commit, push o GitHub Actions.
-- Le modifiche si fanno direttamente sul Foglio Google oppure chiedendole a Claude in chat (es. "Losito ha acquistato 2 patch a 10 €").
-- `docs/data.json` resta solo come riserva (se Google non risponde) e come fonte dello statuto.
-- Il file `calottino_categoria_gestione.xlsx` e lo script `aggiorna_sito.command` sono la vecchia procedura: non vanno più aggiornati.
+- `docs/sheets-data.js` scarica i fogli in CSV a ogni apertura della pagina e ricalcola riepiloghi, cassa e magazzino. Ogni modifica al foglio compare ricaricando la pagina: non servono commit né push.
+- Se Google non risponde, il sito mostra l'ultimo aggiornamento salvato nel browser.
+- `docs/statuto.json` contiene lo statuto e i titoli della pagina.
 
-## Pubblicazione gratis con link stabile
+## Modificare il sito
 
-Il sito è pubblicato gratuitamente con GitHub Pages tramite GitHub Actions e l'artifact della cartella `docs/`.
+I file del sito sono in `docs/`. Un push su `main` che tocca `docs/` pubblica il sito con GitHub Pages (workflow `Pubblica sito`). Dopo una modifica a `app.js`, `sheets-data.js` o `styles.css`, aggiorna il parametro `?v=` in `docs/index.html`, così i browser caricano subito la nuova versione.
 
-Finché il repository e l'utente GitHub restano gli stessi, il link non cambia.
+Anteprima locale:
 
-Impostazione una tantum su GitHub: `Settings` -> `Pages` -> `Build and deployment` -> `Source` -> `GitHub Actions`.
+```bash
+python3 -m http.server 8000 --directory docs
+```
+
+## Cartella `originali`
+
+Foto originale della patch e statuto in Word, da cui sono stati ricavati logo e testo dello statuto.

@@ -293,8 +293,8 @@
     };
 
     return {
-      workbookTitle: base?.excel?.workbookTitle || "Dashboard calottino di categoria",
-      workbookSubtitle: base?.excel?.workbookSubtitle || "",
+      workbookTitle: base?.workbookTitle || "Dashboard calottino di categoria",
+      workbookSubtitle: base?.workbookSubtitle || "",
       summary,
       parameters,
       people,
@@ -308,11 +308,11 @@
       expenses,
       flows: buildFlows(summary),
       inventory: buildInventory(summary),
-      worksheets: base?.excel?.worksheets || Object.keys(GIDS),
+      worksheets: Object.keys(GIDS),
     };
   }
 
-  // base = data.json (serve solo per lo statuto e i titoli)
+  // base = statuto.json (statuto e titoli della pagina)
   window.loadSheetData = async function loadSheetData(base) {
     const names = Object.keys(GIDS);
     const grids = {};

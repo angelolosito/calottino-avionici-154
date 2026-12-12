@@ -1,4 +1,4 @@
-const DATA_URL = `data.json?v=${Date.now()}`;
+const DATA_URL = `statuto.json?v=${Date.now()}`;
 const CACHE_KEY = "calottino-site-data";
 
 let siteData;
@@ -25,15 +25,9 @@ async function init() {
       const response = await fetch(DATA_URL, { cache: "no-store" });
       if (response.ok) baseData = await response.json();
     } catch {
-      // data.json serve solo come riserva e per lo statuto.
+      // statuto.json contiene solo lo statuto e i titoli della pagina.
     }
-    try {
-      siteData = await window.loadSheetData(baseData);
-    } catch (sheetError) {
-      console.warn("Foglio Google non raggiungibile, uso data.json", sheetError);
-      if (!baseData) throw sheetError;
-      siteData = baseData;
-    }
+    siteData = await window.loadSheetData(baseData);
     saveCachedData(siteData);
     memberRows = siteData.excel.people.rows;
     hideDataBanner();
@@ -137,12 +131,13 @@ function renderAll() {
   renderPatchDashboard(summary);
   renderPeople(memberRows);
   renderDataTable("#assignmentsTable", excel.assignments?.rows || [], ["Data affidamento", "Venditore", "Quantità affidata", "Quantità venduta", "Quantità restituita", "Patch ancora affidate", "Incasso vendite", "Versato in cassa", "Denaro da versare", "Stato", "Stato / Note"], "Nessuna patch affidata a venditori.");
-  renderDataTable("#salesTable", excel.sales.rows, ["Data", "Acquirente", "Venditore", "Descrizione", "Quantità", "Prezzo unitario", "Ricavo", "Utile lordo", "Incassato?", "Metodo", "Note"], "Nessuna vendita registrata.");
+  renderDataTable("#salesTable", excel.sales.rows, ["Data", "Acquirente", "Venditore", "Tipo", "Quantità", "Prezzo unitario", "Ricavo", "Utile lordo", "Incassato?", "Metodo", "Note"], "Nessuna vendita registrata.");
   renderDataTable("#purchasesTable", excel.purchases.rows, ["Data", "Fornitore", "Lotto / Descrizione", "Quantità", "Costo unitario", "Costo totale", "Stato pagamento"], "Nessun acquisto registrato.");
   renderDataTable("#expensesTable", excel.expenses.rows, ["Data", "Categoria", "Descrizione", "Importo", "Pagato da", "Metodo", "Approvata?", "Note"], "Nessuna spesa registrata.");
   const visibleParameters = excel.parameters.rows.filter((row) => !String(row.Voce || "").includes("Margine unitario"));
   renderDataTable("#parametersTable", visibleParameters, ["Voce", "Valore", "Unità", "Note"], "Nessun parametro disponibile.");
   renderStatute(siteData.statute);
+  renderCharts(excel);
 }
 
 function renderKpis(summary) {
@@ -384,4 +379,172 @@ function escapeHtml(value) {
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#039;");
+}
+
+
+/* ---------- Grafici andamento ---------- */
+
+function parseItDate(value) {
+  const match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(value ?? "").trim());
+  if (!match) return null;
+  return new Date(Number(match[3]), Number(match[2]) - 1, Number(match[1]));
+}
+
+function toAmount(value) {
+  if (typeof value === "number") return value;
+  const parsed = Number(String(value ?? "").replace(/[€\s]/g, "").replace(/\./g, "").replace(",", "."));
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+const isYesValue = (value) => ["si", "sì", "yes", "true"].includes(String(value ?? "").trim().toLowerCase());
+const MONTHS_IT = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"];
+const shortDate = (date) => `${date.getDate()} ${MONTHS_IT[date.getMonth()]}`;
+
+function collectedSales(excel) {
+  return excel.sales.rows
+    .filter((row) => isYesValue(row["Incassato?"]))
+    .map((row) => ({ date: parseItDate(row.Data), amount: toAmount(row.Ricavo) }))
+    .filter((item) => item.date && item.amount);
+}
+
+function cashEvents(excel) {
+  const events = [];
+  excel.people.rows.forEach((row) => {
+    const date = parseItDate(row["Data pagamento"]);
+    const amount = toAmount(row["Quota pagata"]) + toAmount(row["Anticipo da rimborsare"]);
+    if (date && amount) events.push({ date, amount });
+  });
+  collectedSales(excel).forEach((item) => events.push(item));
+  excel.purchases.rows.forEach((row) => {
+    const state = String(row["Stato pagamento"] ?? "").toLowerCase();
+    const date = parseItDate(row.Data);
+    if (date && (state === "pagato" || state === "parziale")) events.push({ date, amount: -toAmount(row["Costo totale"]) });
+  });
+  excel.expenses.rows.forEach((row) => {
+    const date = parseItDate(row.Data);
+    if (date && isYesValue(row["Approvata?"])) events.push({ date, amount: -toAmount(row.Importo) });
+  });
+  return events.sort((a, b) => a.date - b.date);
+}
+
+function cumulativeByDay(events) {
+  const points = [];
+  let total = 0;
+  events.forEach((event) => {
+    total += event.amount;
+    const last = points[points.length - 1];
+    if (last && last.date.getTime() === event.date.getTime()) last.value = total;
+    else points.push({ date: event.date, value: total });
+  });
+  return points;
+}
+
+function svgFrame(width, height, inner) {
+  return `<svg viewBox="0 0 ${width} ${height}" class="chart-svg" role="img">${inner}</svg>`;
+}
+
+function renderMonthlyChart(excel) {
+  const target = document.querySelector("#chartMonthly");
+  if (!target) return;
+  const sales = collectedSales(excel);
+  if (!sales.length) { target.innerHTML = "<p class=\"chart-empty\">Nessuna vendita incassata.</p>"; return; }
+  const first = new Date(Math.min(...sales.map((s) => s.date)));
+  const last = new Date(Math.max(...sales.map((s) => s.date)));
+  const months = [];
+  for (let d = new Date(first.getFullYear(), first.getMonth(), 1); d <= last; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
+    months.push({ key: `${d.getFullYear()}-${d.getMonth()}`, label: MONTHS_IT[d.getMonth()], value: 0 });
+  }
+  sales.forEach((s) => {
+    const month = months.find((m) => m.key === `${s.date.getFullYear()}-${s.date.getMonth()}`);
+    if (month) month.value += s.amount;
+  });
+  const W = 560, H = 280, top = 34, bottom = 40, left = 8, right = 8;
+  const max = Math.max(...months.map((m) => m.value), 1);
+  const slot = (W - left - right) / months.length;
+  const barW = Math.min(56, slot * 0.62);
+  const best = Math.max(...months.map((m) => m.value));
+  const bars = months.map((m, i) => {
+    const h = (m.value / max) * (H - top - bottom);
+    const x = left + slot * i + (slot - barW) / 2;
+    const y = H - bottom - h;
+    const cls = m.value === best ? "bar bar-top" : "bar";
+    return `<rect class="${cls}" x="${x}" y="${y}" width="${barW}" height="${Math.max(h, 0)}" rx="4"><title>${m.label}: ${euro.format(m.value)}</title></rect>
+      <text class="chart-value" x="${x + barW / 2}" y="${y - 8}" text-anchor="middle">${integer.format(m.value)} €</text>
+      <text class="chart-axis" x="${x + barW / 2}" y="${H - 14}" text-anchor="middle">${m.label}</text>`;
+  }).join("");
+  target.innerHTML = svgFrame(W, H, `<line class="chart-base" x1="0" x2="${W}" y1="${H - bottom}" y2="${H - bottom}"/>${bars}`);
+  target.querySelector("svg").setAttribute("aria-label", "Ricavi incassati per mese: " + months.map((m) => `${m.label} ${integer.format(m.value)} euro`).join(", "));
+}
+
+function lineChart(points, opts) {
+  const W = opts.width || 560, H = 280, top = 30, bottom = 40, left = 10, right = 60;
+  const minT = points[0].date.getTime(), maxT = points[points.length - 1].date.getTime();
+  const values = points.map((p) => p.value).concat(opts.extraValues || []);
+  const minV = Math.min(0, ...values), maxV = Math.max(...values, 1);
+  const x = (t) => left + ((t - minT) / Math.max(maxT - minT, 1)) * (W - left - right);
+  const y = (v) => top + (1 - (v - minV) / (maxV - minV)) * (H - top - bottom);
+  let path = "";
+  points.forEach((p, i) => {
+    const px = x(p.date.getTime()), py = y(p.value);
+    if (i === 0) path += `M${px},${py}`;
+    else path += `H${px}V${py}`;
+  });
+  const lastP = points[points.length - 1];
+  const zero = minV < 0 ? `<line class="chart-zero" x1="${left}" x2="${W - right}" y1="${y(0)}" y2="${y(0)}"/>` : "";
+  const ticks = [points[0], lastP].map((p, i) => `<text class="chart-axis" x="${x(p.date.getTime())}" y="${H - 14}" text-anchor="${i ? "end" : "start"}">${shortDate(p.date)}</text>`).join("");
+  return { W, H, x, y, path, lastP, zero, ticks, left, right };
+}
+
+function renderCashChart(excel) {
+  const target = document.querySelector("#chartCash");
+  if (!target) return;
+  const points = cumulativeByDay(cashEvents(excel));
+  if (points.length < 2) { target.innerHTML = "<p class=\"chart-empty\">Dati insufficienti.</p>"; return; }
+  const c = lineChart(points, {});
+  const lowest = points.reduce((a, b) => (b.value < a.value ? b : a));
+  const inner = `${c.zero}<path class="line line-cash" d="${c.path}"/>
+    <circle class="dot" cx="${c.x(c.lastP.date.getTime())}" cy="${c.y(c.lastP.value)}" r="5"/>
+    <text class="chart-value" x="${c.x(c.lastP.date.getTime()) + 8}" y="${c.y(c.lastP.value) + 5}">${integer.format(c.lastP.value)} €</text>
+    ${lowest.value < 0 ? `<text class="chart-note" x="${c.x(lowest.date.getTime()) + 6}" y="${c.y(lowest.value) + 18}">minimo ${integer.format(lowest.value)} € (${shortDate(lowest.date)})</text>` : ""}
+    ${c.ticks}`;
+  target.innerHTML = svgFrame(c.W, c.H, inner);
+  target.querySelector("svg").setAttribute("aria-label", `Cassa nel tempo: da ${integer.format(points[0].value)} euro il ${shortDate(points[0].date)} a ${integer.format(c.lastP.value)} euro il ${shortDate(c.lastP.date)}`);
+}
+
+function renderBreakEvenChart(excel) {
+  const target = document.querySelector("#chartBreakEven");
+  const text = document.querySelector("#breakEvenText");
+  if (!target) return;
+  const sales = collectedSales(excel).sort((a, b) => a.date - b.date);
+  const costs = (excel.summary.patchPurchaseCost || 0) + (excel.summary.categoryExpenses || 0);
+  const points = cumulativeByDay(sales);
+  if (points.length < 2) { target.innerHTML = "<p class=\"chart-empty\">Dati insufficienti.</p>"; return; }
+  const c = lineChart(points, { width: 1120, extraValues: [costs] });
+  const crossing = points.find((p) => p.value >= costs);
+  const cy = c.y(costs);
+  const inner = `<line class="line-costs" x1="${c.left}" x2="${c.W - c.right}" y1="${cy}" y2="${cy}"/>
+    <text class="chart-note" x="${c.left + 4}" y="${cy - 8}">Costi totali ${integer.format(costs)} € (lotto e spese)</text>
+    <path class="line line-revenue" d="${c.path}"/>
+    ${crossing ? `<circle class="dot dot-red" cx="${c.x(crossing.date.getTime())}" cy="${c.y(crossing.value)}" r="7"/>
+    <text class="chart-value" x="${c.x(crossing.date.getTime())}" y="${c.y(crossing.value) - 14}" text-anchor="middle">Pareggio: ${shortDate(crossing.date)}</text>` : ""}
+    <circle class="dot" cx="${c.x(c.lastP.date.getTime())}" cy="${c.y(c.lastP.value)}" r="5"/>
+    <text class="chart-value" x="${c.x(c.lastP.date.getTime()) + 8}" y="${c.y(c.lastP.value) + 5}">${integer.format(c.lastP.value)} €</text>
+    ${c.ticks}`;
+  target.innerHTML = svgFrame(c.W, c.H, inner);
+  target.querySelector("svg").setAttribute("aria-label", crossing ? `Ricavi cumulati contro costi: pareggio raggiunto il ${shortDate(crossing.date)}` : "Ricavi cumulati contro costi: pareggio non ancora raggiunto");
+  if (text) {
+    text.textContent = crossing
+      ? `Le vendite hanno coperto tutti i costi (${euro.format(costs)}) il ${crossing.date.toLocaleDateString("it-IT")}. Da lì sono entrati altri ${euro.format(c.lastP.value - costs)}.`
+      : `Mancano ${euro.format(costs - c.lastP.value)} di vendite per coprire i costi.`;
+  }
+}
+
+function renderCharts(excel) {
+  try {
+    renderMonthlyChart(excel);
+    renderCashChart(excel);
+    renderBreakEvenChart(excel);
+  } catch (error) {
+    console.warn("Grafici non disponibili", error);
+  }
 }

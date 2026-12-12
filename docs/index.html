@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#09090b">
     <title>Calottino Avionici 154</title>
     <link rel="icon" href="assets/logo-patch.jpg">
-    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="styles.css?v=20261212c">
   </head>
   <body>
     <header class="site-header">
@@ -19,6 +19,7 @@
       </a>
       <nav class="main-nav" aria-label="Sezioni principali">
         <a href="#dashboard">Dashboard</a>
+        <a href="#andamento">Andamento</a>
         <a href="#patch">Patch</a>
         <a href="#quote">Componenti</a>
         <a href="#spese">Regole</a>
@@ -35,7 +36,7 @@
     <main>
       <section id="dashboard" class="hero-section">
         <div class="hero-copy">
-          <p class="status-line">Aggiornato da Excel <span id="updatedAt">...</span></p>
+          <p class="status-line">Dati dal Foglio Google, letti il <span id="updatedAt">...</span></p>
           <h1><span>Calottino</span><span>Avionici 154</span></h1>
           <p id="workbookSubtitle">Gestione quote, patch, magazzino, ricavi, cassa e spese di categoria.</p>
         </div>
@@ -95,6 +96,30 @@
               <div id="inventoryList" class="mini-list"></div>
             </div>
           </article>
+        </div>
+      </section>
+
+      <section id="andamento" class="data-section charts-section">
+        <div class="section-inner">
+          <div class="section-heading">
+            <span>Andamento</span>
+            <h2>Com’è andato l’anno</h2>
+          </div>
+          <div class="charts-grid">
+            <article class="panel chart-panel">
+              <h3>Ricavi incassati per mese</h3>
+              <div id="chartMonthly" class="chart"></div>
+            </article>
+            <article class="panel chart-panel">
+              <h3>Cassa nel tempo</h3>
+              <div id="chartCash" class="chart"></div>
+            </article>
+            <article class="panel chart-panel chart-wide">
+              <h3>Punto di pareggio</h3>
+              <p id="breakEvenText" class="chart-caption"></p>
+              <div id="chartBreakEven" class="chart"></div>
+            </article>
+          </div>
         </div>
       </section>
 
@@ -208,10 +233,10 @@
 
     <footer class="site-footer">
       <span>Calottino Avionici 154</span>
-      <span id="sourceInfo">Fonte: Excel</span>
+      <span id="sourceInfo">Fonte: Foglio Google</span>
     </footer>
 
-    <script src="sheets-data.js?v=20261212b" defer></script>
-    <script src="app.js?v=20261212b" defer></script>
+    <script src="sheets-data.js?v=20261212c" defer></script>
+    <script src="app.js?v=20261212c" defer></script>
   </body>
 </html>
