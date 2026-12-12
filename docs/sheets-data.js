@@ -157,7 +157,7 @@
       rows.push({ Voce: "Saldo netto dopo rimborsi", Importo: s.netAfterAdvances, Segno: "Saldo", Note: "Cassa stimata al netto degli anticipi ancora da restituire" });
     }
     rows.push(
-      { Voce: "Ricavi patch esterni incassati", Importo: s.patchRevenueExternal, Segno: "Entrata", Note: "Vendite incassate a prezzo esterni" },
+      { Voce: "Ricavi patch esterni incassati", Importo: s.patchRevenueExternal, Segno: "Entrata", Note: "Vendite incassate a prezzo esterni o scontate" },
       { Voce: "Ricavi patch interni incassati", Importo: s.patchRevenueInternal, Segno: "Entrata", Note: "Vendite incassate a prezzo interni" },
     );
     return { title: "Flussi principali", headers: ["Voce", "Importo", "Segno", "Note"], rows };
@@ -219,8 +219,9 @@
     const collected = saleRows.filter((row) => isYes(row["Incassato?"]));
     const patchRevenue = sum(collected, (row) => number(row.Ricavo));
     const patchGrossProfit = sum(collected, (row) => number(row["Utile lordo"]));
-    const patchRevenueExternal = sum(collected.filter((row) => number(row["Prezzo unitario"]) === externalPrice), (row) => number(row.Ricavo));
+    // Interni = vendite a prezzo interni; esterni = tutto il resto (15 € e prezzi scontati).
     const patchRevenueInternal = sum(collected.filter((row) => number(row["Prezzo unitario"]) === internalPrice), (row) => number(row.Ricavo));
+    const patchRevenueExternal = patchRevenue - patchRevenueInternal;
 
     const assignmentViewRows = [];
     let patchEntrusted = 0;
