@@ -505,9 +505,14 @@ function renderCashChart(excel) {
   const inner = `${c.zero}<path class="line line-cash" d="${c.path}"/>
     <circle class="dot" cx="${c.x(c.lastP.date.getTime())}" cy="${c.y(c.lastP.value)}" r="5"/>
     <text class="chart-value" x="${c.x(c.lastP.date.getTime()) + 8}" y="${c.y(c.lastP.value) + 5}">${integer.format(c.lastP.value)} €</text>
-    ${lowest.value < 0 ? `<text class="chart-note" x="${c.x(lowest.date.getTime()) + 6}" y="${c.y(lowest.value) + 18}">minimo ${integer.format(lowest.value)} € (${shortDate(lowest.date)})</text>` : ""}
     ${c.ticks}`;
   target.innerHTML = svgFrame(c.W, c.H, inner);
+  const caption = document.querySelector("#cashText");
+  if (caption) {
+    caption.textContent = lowest.value < 0
+      ? `Punto più basso ${euro.format(lowest.value)} il ${lowest.date.toLocaleDateString("it-IT")}, quando lotto e stampo erano pagati ma non tutte le quote. Oggi ${euro.format(c.lastP.value)}.`
+      : `Oggi ${euro.format(c.lastP.value)}.`;
+  }
   target.querySelector("svg").setAttribute("aria-label", `Cassa nel tempo: da ${integer.format(points[0].value)} euro il ${shortDate(points[0].date)} a ${integer.format(c.lastP.value)} euro il ${shortDate(c.lastP.date)}`);
 }
 
