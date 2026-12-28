@@ -1,6 +1,6 @@
 # Calottino Avionici 154
 
-Sito statico con la dashboard del calottino: movimenti, magazzino, andamento, soci e statuto. Chi gestisce il calottino può anche registrare vendite, omaggi, riordini, spese e soci, con nome e PIN.
+Sito statico con la dashboard del calottino: cassa, patch, movimenti e soci. Chi gestisce il calottino può anche registrare vendite, omaggi, riordini, spese e soci, con nome e PIN.
 
 Link: https://angelolosito.github.io/calottino-avionici-154/
 
@@ -13,7 +13,6 @@ https://docs.google.com/spreadsheets/d/1-ch7xASWBDw6jYwldzQ-wLCqknyzoGAPvJZdrqe9
 - Il foglio è condiviso "chiunque abbia il link: lettore", così il sito può leggerlo.
 - `docs/sheets-data.js` scarica i fogli in CSV a ogni apertura della pagina e ricalcola riepiloghi, cassa e magazzino. Ogni modifica al foglio compare ricaricando la pagina: non servono commit né push.
 - Se Google non risponde, il sito mostra l'ultimo aggiornamento salvato nel browser.
-- `docs/statuto.json` contiene lo statuto e i titoli della pagina.
 
 ## Registrare i movimenti
 
@@ -23,6 +22,8 @@ https://docs.google.com/spreadsheets/d/1-ch7xASWBDw6jYwldzQ-wLCqknyzoGAPvJZdrqe9
 - Dopo una modifica allo script: Esegui il deployment > Gestisci deployment > Nuova versione. Così l'indirizzo non cambia.
 
 ## Modificare il sito
+
+La pagina mostra una sezione alla volta (`#cassa`, `#patch`, `#movimenti`, `#soci`), scelta dalla barra in basso. In fondo a ogni sezione c'è il tasto per registrare il movimento corrispondente (`data-registra`).
 
 I file del sito sono in `docs/`. Un push su `main` che tocca `docs/` pubblica il sito con GitHub Pages (workflow `Pubblica sito`). Dopo una modifica a `app.js`, `sheets-data.js` o `styles.css`, aggiorna il parametro `?v=` in `docs/index.html`, così i browser caricano subito la nuova versione.
 
@@ -34,4 +35,4 @@ python3 -m http.server 8000 --directory docs
 
 ## Cartella `originali`
 
-Foto originale della patch e statuto in Word, da cui sono stati ricavati logo e testo dello statuto.
+Foto originale della patch, immagine di apertura a piena risoluzione e statuto (Word e `statuto.json`). Lo statuto è stato tolto dal sito il 28/12/2026: per rimetterlo si parte da `statuto.json`, che ha già il testo diviso in sezioni.

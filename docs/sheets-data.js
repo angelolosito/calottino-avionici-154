@@ -181,7 +181,7 @@
     };
   }
 
-  function buildExcel(grids, base) {
+  function buildExcel(grids) {
     const people = tableFromSheet(grids.Persone_Quote, "Persone_Quote", 3, ["ID", "Nome / Cognome"]);
     const purchases = tableFromSheet(grids.Acquisti_Patch, "Acquisti_Patch", 3, ["Data", "Fornitore", "Lotto / Descrizione", "Quantità", "Costo totale", "Pagato da"]);
     const sales = tableFromSheet(grids.Vendite_Patch, "Vendite_Patch", 3, ["Data", "Acquirente", "Quantità", "Ricavo"]);
@@ -309,8 +309,6 @@
     };
 
     return {
-      workbookTitle: base?.workbookTitle || "Dashboard calottino di categoria",
-      workbookSubtitle: base?.workbookSubtitle || "",
       summary,
       parameters,
       people,
@@ -328,8 +326,7 @@
     };
   }
 
-  // base = statuto.json (statuto e titoli della pagina)
-  window.loadSheetData = async function loadSheetData(base) {
+  window.loadSheetData = async function loadSheetData() {
     const names = Object.keys(GIDS);
     const grids = {};
     const results = await Promise.all(names.map(fetchSheet));
@@ -342,8 +339,7 @@
       sources: {
         excel: { file: "Foglio Google (dati in tempo reale)", modifiedAt: now, url: SHEET_URL },
       },
-      excel: buildExcel(grids, base),
-      statute: base?.statute || { title: "Statuto del calottino", sections: [], frontBlocks: [], sectionCount: 0 },
+      excel: buildExcel(grids),
     };
   };
 })();
