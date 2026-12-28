@@ -13,7 +13,7 @@
   const dialog = document.querySelector("#registra");
   const body = document.querySelector("#recBody");
   const who = document.querySelector("#recWho");
-  const money = new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR" });
+  const money = new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR", useGrouping: "always" });
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   const same = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
 
@@ -258,7 +258,7 @@
   document.addEventListener("click", (event) => {
     const el = event.target.closest("[data-registra],[data-sospeso]");
     if (!el) return;
-    if (!el.dataset.sospeso) return void open();
+    if (!el.dataset.sospeso) return void open(el.dataset.registra);
     const { sospeso, riga, nome } = el.dataset;
     if (sospeso === "omaggio") return void open("omaggio", { acquirente: nome });
     if (sospeso === "socio") return void open("socio", { nome });

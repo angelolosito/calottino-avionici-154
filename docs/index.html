@@ -2,237 +2,168 @@
 <html lang="it">
   <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#09090b">
     <title>Calottino Avionici 154</title>
     <link rel="icon" href="assets/logo-patch.jpg">
-    <link rel="stylesheet" href="styles.css?v=20261228a">
+    <link rel="stylesheet" href="styles.css?v=20261228b">
   </head>
   <body>
-    <header class="site-header">
-      <a class="brand" href="#dashboard" aria-label="Calottino Avionici 154">
-        <img src="assets/logo-patch.jpg" alt="Patch Avionici 154">
-        <span>
-          <strong>Calottino</strong>
-          <small>Avionici 154</small>
-        </span>
-      </a>
-      <nav class="main-nav" aria-label="Sezioni principali">
-        <a href="#dashboard">Riepilogo</a>
-        <a href="#movimenti">Movimenti</a>
-        <a href="#andamento">Andamento</a>
-        <a href="#soci">Soci</a>
-        <a href="#statuto">Statuto</a>
-        <button class="nav-record" type="button" data-registra>Registra</button>
-      </nav>
+    <header class="top">
+      <img src="assets/logo-patch.jpg" alt="">
+      <div>
+        <strong>Calottino Avionici 154</strong>
+        <small>Dati letti il <span id="updatedAt">…</span></small>
+      </div>
     </header>
 
     <div id="dataBanner" class="data-banner" role="status" aria-live="polite" hidden>
-      <strong>Dati non caricati</strong>
       <span>Controlla la connessione e riprova.</span>
       <button id="reloadDataButton" type="button">Riprova</button>
     </div>
 
-    <main>
-      <section id="dashboard" class="hero-section">
-        <div class="hero-copy">
-          <p class="status-line">Dati dal Foglio Google, letti il <span id="updatedAt">...</span></p>
-          <h1><span>Calottino</span><span>Avionici 154</span></h1>
-          <p id="workbookSubtitle">Gestione quote, patch, magazzino, ricavi, cassa e spese di categoria.</p>
-        </div>
-        <div class="hero-balance" aria-label="Riepilogo cassa">
-          <span>Cassa disponibile</span>
-          <strong id="cashHero">...</strong>
-          <small id="cashNote">Dal Foglio Google</small>
-          <button class="hero-record" type="button" data-registra>Registra movimento</button>
-        </div>
-      </section>
-
-      <section class="kpi-section" aria-label="Indicatori principali">
-        <div class="section-inner">
-          <div id="kpiGrid" class="kpi-grid"></div>
-        </div>
-      </section>
-
-      <section class="overview-section">
-        <div class="section-inner overview-grid">
-          <article class="panel panel-dark">
-            <div class="section-heading">
-              <span>Gestione</span>
-              <h2>Risultato netto</h2>
-            </div>
-            <div class="result-panel">
-              <div class="result-total">
-                <span>Entrate meno uscite</span>
-                <strong id="managementResult">0,00 €</strong>
-              </div>
-              <div class="result-breakdown">
-                <div>
-                  <span>Entrate effettive</span>
-                  <strong id="managementIncome">0,00 €</strong>
-                </div>
-                <div>
-                  <span>Uscite complessive</span>
-                  <strong id="managementExpenses">0,00 €</strong>
-                </div>
-              </div>
-            </div>
-          </article>
-
-          <article class="panel">
-            <div class="section-heading">
-              <span>Cassa</span>
-              <h2>Entrate e uscite</h2>
-            </div>
-            <div id="flowList" class="flow-list"></div>
-          </article>
-
-          <article class="panel logo-panel">
-            <img src="assets/logo-patch.jpg" alt="Patch Avionici 154">
-            <div>
-              <div class="section-heading">
-                <span>Patch</span>
-                <h2>Magazzino</h2>
-              </div>
-              <div id="inventoryList" class="mini-list"></div>
-            </div>
-          </article>
-
-          <article class="panel todo-panel">
-            <div class="section-heading">
-              <span>In sospeso</span>
-              <h2>Da sistemare</h2>
-            </div>
-            <div id="todoList" class="todo-list"></div>
-          </article>
-        </div>
-      </section>
-
-      <section id="movimenti" class="data-section section-alt patch-section">
-        <div class="section-inner">
-          <div class="section-heading section-title">
-            <span>Movimenti</span>
-            <h2>Tutto quello che è entrato e uscito</h2>
-          </div>
-          <div class="patch-layout">
-            <aside class="patch-sidebar">
-              <div class="patch-sidebar-card">
-                <div class="patch-sidebar-title">
-                  <span>Mostra</span>
-                </div>
-                <div id="movementTabs" class="patch-nav" role="tablist" aria-label="Tipo di movimento">
-                  <button type="button" role="tab" id="tab-vendite" aria-controls="movementPanel" data-vista="vendite">Vendite</button>
-                  <button type="button" role="tab" id="tab-omaggi" aria-controls="movementPanel" data-vista="omaggi">Omaggi</button>
-                  <button type="button" role="tab" id="tab-riordini" aria-controls="movementPanel" data-vista="riordini">Riordini</button>
-                  <button type="button" role="tab" id="tab-spese" aria-controls="movementPanel" data-vista="spese">Spese</button>
-                  <button type="button" role="tab" id="tab-affidamenti" aria-controls="movementPanel" data-vista="affidamenti">Affidamenti</button>
-                </div>
-              </div>
-            </aside>
-            <div id="movementPanel" class="patch-main" role="tabpanel">
-              <div class="movement-head">
-                <div>
-                  <h3 id="movementTitle">Vendite</h3>
-                  <p id="movementText"></p>
-                </div>
-                <label class="search-box">
-                  <span>Cerca</span>
-                  <input id="movementSearch" type="search" placeholder="Nome, data, nota">
-                </label>
-              </div>
-              <div id="movementTable" class="table-shell sales-scroll" tabindex="0" aria-label="Elenco movimenti scorrevole"></div>
-            </div>
+    <main id="main">
+      <section class="view" id="view-cassa" data-view="cassa">
+        <div class="art" role="img" aria-label="Il samurai della patch Avionics 154th"></div>
+        <div class="slab">
+          <div class="slab-in">
+            <h1 tabindex="-1">Cassa</h1>
+            <p class="big" id="cashHero">…</p>
+            <p id="cashNote">Soldi disponibili adesso</p>
           </div>
         </div>
-      </section>
-
-      <section id="andamento" class="data-section charts-section">
-        <div class="section-inner">
-          <div class="section-heading">
-            <span>Andamento</span>
-            <h2>Com’è andato l’anno</h2>
-          </div>
-          <div class="charts-grid">
-            <article class="panel chart-panel">
-              <h3>Ricavi incassati per mese</h3>
-              <div id="chartMonthly" class="chart"></div>
+        <div class="page">
+          <div class="cols">
+            <article class="block">
+              <h2>Da sistemare <b class="count" id="todoCount" hidden></b></h2>
+              <div id="todoList"></div>
             </article>
-            <article class="panel chart-panel">
-              <h3>Cassa nel tempo</h3>
-              <p id="cashText" class="chart-caption"></p>
-              <div id="chartCash" class="chart"></div>
-            </article>
-            <article class="panel chart-panel chart-wide">
-              <h3>Punto di pareggio</h3>
-              <p id="breakEvenText" class="chart-caption"></p>
-              <div id="chartBreakEven" class="chart"></div>
+            <article class="block">
+              <h2>Come si arriva alla cassa</h2>
+              <div id="flowList" class="ledger"></div>
             </article>
           </div>
-        </div>
-      </section>
-
-      <section id="soci" class="data-section members-section">
-        <div class="section-inner">
-          <details id="membersDetails" class="members-disclosure">
-            <summary>
-              <div class="section-heading">
-                <span>Soci</span>
-                <h2>Quote e patch omaggio</h2>
-              </div>
-              <span class="collapse-control" aria-hidden="true"></span>
-            </summary>
-            <div class="members-content">
-              <div class="section-head-row">
-                <p id="membersText"></p>
-                <label class="search-box">
-                  <span>Cerca</span>
-                  <input id="memberSearch" type="search" placeholder="Cognome o stato">
-                </label>
-              </div>
-              <div id="peopleTable" class="table-shell"></div>
-            </div>
-          </details>
-        </div>
-      </section>
-
-      <section id="regole" class="data-section rules-section">
-        <div class="section-inner">
-          <details class="members-disclosure">
-            <summary>
-              <div class="section-heading">
-                <span>Parametri</span>
-                <h2>Prezzi e quote</h2>
-              </div>
-              <span class="collapse-control" aria-hidden="true"></span>
-            </summary>
-            <div class="members-content">
-              <div id="parametersTable" class="table-shell"></div>
-            </div>
-          </details>
-        </div>
-      </section>
-
-      <section id="statuto" class="statute-section">
-        <div class="section-inner">
-          <div class="section-heading statute-title">
-            <span>Regolamento</span>
-            <h2>Statuto del calottino</h2>
+          <article class="block">
+            <h2>La cassa nel tempo</h2>
+            <p id="cashText" class="caption"></p>
+            <div id="chartCash" class="chart"></div>
+          </article>
+          <div class="actions">
+            <button type="button" class="btn" data-registra="spesa">Registra una spesa</button>
           </div>
-          <div class="statute-layout">
-            <aside class="statute-aside">
-              <p id="statuteNotice"></p>
-              <nav id="statuteIndex" aria-label="Indice statuto"></nav>
-            </aside>
-            <div id="statuteContent" class="statute-content"></div>
+        </div>
+      </section>
+
+      <section class="view" id="view-patch" data-view="patch" hidden>
+        <div class="slab">
+          <div class="slab-in">
+            <h1 tabindex="-1">Patch</h1>
+            <p class="big" id="stockHero">…</p>
+            <p id="stockNote"></p>
+          </div>
+        </div>
+        <div class="page">
+          <div class="cols">
+            <article class="block">
+              <h2>Dove sono finite</h2>
+              <div id="stockBar"></div>
+            </article>
+            <article class="block">
+              <h2>Prezzi e quota</h2>
+              <div id="priceList" class="ledger"></div>
+            </article>
+          </div>
+          <article class="block">
+            <h2>Ricavi per mese</h2>
+            <p id="monthlyText" class="caption"></p>
+            <div id="chartMonthly" class="chart"></div>
+          </article>
+          <article class="block">
+            <h2>Punto di pareggio</h2>
+            <p id="breakEvenText" class="caption"></p>
+            <div id="chartBreakEven" class="chart"></div>
+          </article>
+          <div class="actions">
+            <button type="button" class="btn" data-registra="omaggio">Registra un omaggio</button>
+            <button type="button" class="btn btn-line" data-registra="riordino">Registra un riordino</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="view" id="view-movimenti" data-view="movimenti" hidden>
+        <div class="slab">
+          <div class="slab-in">
+            <h1 tabindex="-1">Movimenti</h1>
+          </div>
+        </div>
+        <div class="page page-list">
+          <div id="movementTabs" class="tabs" role="tablist" aria-label="Tipo di movimento">
+            <button type="button" role="tab" id="tab-vendite" aria-controls="movementPanel" data-vista="vendite">Vendite</button>
+            <button type="button" role="tab" id="tab-omaggi" aria-controls="movementPanel" data-vista="omaggi">Omaggi</button>
+            <button type="button" role="tab" id="tab-riordini" aria-controls="movementPanel" data-vista="riordini">Riordini</button>
+            <button type="button" role="tab" id="tab-spese" aria-controls="movementPanel" data-vista="spese">Spese</button>
+            <button type="button" role="tab" id="tab-affidamenti" aria-controls="movementPanel" data-vista="affidamenti">Affidate</button>
+          </div>
+          <div id="movementPanel" role="tabpanel">
+            <p id="movementText" class="caption"></p>
+            <label class="search">
+              <span>Cerca</span>
+              <input id="movementSearch" type="search" placeholder="Nome, data o nota">
+            </label>
+            <div id="movementList"></div>
+            <div class="actions">
+              <button type="button" class="btn btn-line" id="movementMore" hidden></button>
+              <button type="button" class="btn" id="movementRecord" data-registra="vendita">Registra una vendita</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="view" id="view-soci" data-view="soci" hidden>
+        <div class="slab">
+          <div class="slab-in">
+            <h1 tabindex="-1">Soci</h1>
+            <p class="big" id="membersHero">…</p>
+            <p id="membersText"></p>
+          </div>
+        </div>
+        <div class="page page-list">
+          <label class="search">
+            <span>Cerca</span>
+            <input id="memberSearch" type="search" placeholder="Cognome">
+          </label>
+          <div id="peopleList"></div>
+          <div class="actions">
+            <button type="button" class="btn" data-registra="socio">Aggiungi un socio o una quota</button>
           </div>
         </div>
       </section>
     </main>
 
-    <footer class="site-footer">
-      <span>Calottino Avionici 154</span>
-      <span id="sourceInfo">Fonte: Foglio Google</span>
-    </footer>
+    <nav class="bar" aria-label="Sezioni">
+      <div class="bar-in">
+        <a href="#cassa" data-nav="cassa">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h15a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a2 2 0 0 1 2-2h11"/><path d="M20 11h-4a2 2 0 0 0 0 4h4"/></svg>
+          <span>Cassa</span>
+        </a>
+        <a href="#patch" data-nav="patch">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/><path d="M12 3.5V9M12 15v5.500M3.500 12H9M15 12h5.500"/></svg>
+          <span>Patch</span>
+        </a>
+        <button type="button" class="bar-rec" data-registra>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <span>Registra</span>
+        </button>
+        <a href="#movimenti" data-nav="movimenti">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>
+          <span>Movimenti</span>
+        </a>
+        <a href="#soci" data-nav="soci">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c0-3.600 2.900-6 6.500-6s6.500 2.400 6.500 6M16 4.800a3.500 3.500 0 0 1 0 6.400M18 14.500c2.200.8 3.500 2.800 3.500 5.500"/></svg>
+          <span>Soci</span>
+        </a>
+      </div>
+    </nav>
 
     <dialog id="registra" class="rec" aria-labelledby="recTitle">
       <div class="rec-head">
@@ -245,8 +176,8 @@
       <div id="recBody" class="rec-body"></div>
     </dialog>
 
-    <script src="sheets-data.js?v=20261228a" defer></script>
-    <script src="app.js?v=20261228a" defer></script>
-    <script src="registra.js?v=20261228a" defer></script>
+    <script src="sheets-data.js?v=20261228b" defer></script>
+    <script src="app.js?v=20261228b" defer></script>
+    <script src="registra.js?v=20261228b" defer></script>
   </body>
 </html>

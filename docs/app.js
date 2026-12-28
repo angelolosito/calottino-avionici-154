@@ -1,19 +1,20 @@
-const DATA_URL = `statuto.json?v=${Date.now()}`;
 const CACHE_KEY = "calottino-site-data-2";
 
 let siteData;
 let memberRows = [];
-let statuteBase = null;
 let movementView = "vendite";
+let showAllMovements = false;
 
 const euro = new Intl.NumberFormat("it-IT", {
   style: "currency",
   currency: "EUR",
   maximumFractionDigits: 2,
+  useGrouping: "always",
 });
 
 const integer = new Intl.NumberFormat("it-IT", {
   maximumFractionDigits: 0,
+  useGrouping: "always",
 });
 
 document.addEventListener("DOMContentLoaded", init);
@@ -21,21 +22,15 @@ document.addEventListener("DOMContentLoaded", init);
 async function init() {
   document.querySelector("#reloadDataButton")?.addEventListener("click", () => window.location.reload());
 
+  bindEvents();
+  showView();
+
   try {
-    let baseData = null;
-    try {
-      const response = await fetch(DATA_URL, { cache: "no-store" });
-      if (response.ok) baseData = await response.json();
-    } catch {
-      // statuto.json contiene solo lo statuto e i titoli della pagina.
-    }
-    statuteBase = baseData;
-    siteData = await window.loadSheetData(baseData);
+    siteData = await window.loadSheetData();
     saveCachedData(siteData);
     memberRows = siteData.excel.people.rows;
     hideDataBanner();
     renderAll();
-    bindEvents();
   } catch (error) {
     loadCachedData(error);
   }
@@ -43,7 +38,7 @@ async function init() {
 
 // Usato dopo ogni registrazione: rilegge il foglio e ridisegna la pagina.
 async function reloadData() {
-  siteData = await window.loadSheetData(statuteBase || { statute: siteData?.statute });
+  siteData = await window.loadSheetData();
   saveCachedData(siteData);
   memberRows = siteData.excel.people.rows;
   hideDataBanner();
@@ -65,7 +60,6 @@ function loadCachedData(error) {
     siteData = JSON.parse(cached);
     memberRows = siteData.excel.people.rows;
     renderAll();
-    bindEvents();
     showDataBanner(
       `Dati online non raggiungibili (${error.message}). Sto mostrando l'ultimo aggiornamento salvato su questo dispositivo.`,
       "warning",
@@ -121,6 +115,10 @@ function matches(row, query) {
 function bindEvents() {
   document.querySelector("#memberSearch").addEventListener("input", renderPeople);
   document.querySelector("#movementSearch").addEventListener("input", renderMovements);
+  document.querySelector("#movementMore").addEventListener("click", () => {
+    showAllMovements = true;
+    renderMovements();
+  });
 
   const tabs = [...document.querySelectorAll("#movementTabs [data-vista]")];
   tabs.forEach((tab, index) => {
@@ -135,139 +133,205 @@ function bindEvents() {
     });
   });
 
-  document.querySelector('.main-nav a[href="#soci"]')?.addEventListener("click", () => {
-    document.querySelector("#membersDetails").open = true;
+  window.addEventListener("hashchange", () => {
+    showView();
+    window.scrollTo(0, 0);
+    document.querySelector(".view:not([hidden]) h1").focus({ preventScroll: true });
   });
+
+  // I grafici si disegnano sulla larghezza vera, così i testi restano leggibili.
+  let width = window.innerWidth;
+  window.addEventListener("resize", () => {
+    if (window.innerWidth === width) return;
+    width = window.innerWidth;
+    if (siteData) renderCharts(siteData.excel);
+  });
+}
+
+// Una sezione alla volta, scelta dalla barra in basso. I vecchi indirizzi continuano a funzionare.
+const OLD_VIEWS = { andamento: "patch", regole: "patch" };
+
+function showView() {
+  const asked = window.location.hash.slice(1);
+  const name = OLD_VIEWS[asked] || asked;
+  const views = [...document.querySelectorAll("[data-view]")];
+  const current = views.some((view) => view.dataset.view === name) ? name : "cassa";
+  views.forEach((view) => { view.hidden = view.dataset.view !== current; });
+  document.querySelectorAll("[data-nav]").forEach((link) => {
+    if (link.dataset.nav === current) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  });
+  if (siteData) renderCharts(siteData.excel);
 }
 
 function showMovements(view) {
   movementView = view;
+  showAllMovements = false;
   document.querySelector("#movementSearch").value = "";
   renderMovements();
 }
 
 function renderAll() {
   const excel = siteData.excel;
-  const summary = excel.summary;
-
   document.querySelector("#updatedAt").textContent = formatDateTime(siteData.sources.excel.modifiedAt);
-  document.querySelector("#workbookSubtitle").textContent = excel.workbookSubtitle;
-  document.querySelector("#cashHero").textContent = euro.format(summary.cashAvailable);
-  document.querySelector("#sourceInfo").textContent = `Fonte: ${siteData.sources.excel.file}`;
-
-  renderKpis(summary);
-  renderManagementResult(summary);
-  renderFlowList(excel.flows.rows.filter((row) => !/^(Cassa disponibile|Ricavi patch (esterni|interni))/.test(row.Voce)));
-  renderInventoryList(excel.inventory.rows);
+  renderCash(excel.summary);
+  renderStock(excel.summary);
   renderTodo(excel);
   renderMovements();
   renderPeople();
-  const visibleParameters = excel.parameters.rows.filter((row) => !String(row.Voce || "").includes("Margine unitario"));
-  renderDataTable("#parametersTable", visibleParameters, ["Voce", "Valore", "Unità", "Note"], "Nessun parametro disponibile.");
-  renderStatute(siteData.statute);
   renderCharts(excel);
 }
 
-function renderKpis(summary) {
-  const cards = [
-    ["Ricavi patch", euro.format(summary.patchRevenue), `${euro.format(summary.patchRevenueExternal || 0)} esterni, ${euro.format(summary.patchRevenueInternal || 0)} interni`],
-    ["Patch disponibili", integer.format(summary.patchAvailable), `${integer.format(summary.patchInStock ?? summary.patchAvailable)} in magazzino, ${integer.format(summary.patchEntrusted || 0)} affidate`],
-    ["Patch vendute", integer.format(summary.patchSold), `${integer.format(summary.salesCount)} vendite registrate`],
-    ["Patch omaggio", integer.format(summary.patchGifted), "Iscrizioni e altri omaggi"],
+const ledgerRow = (label, value, note = "", total = false) => `
+  <div class="ledger-row${total ? " is-total" : ""}">
+    <span>${label}${note ? `<small>${escapeHtml(note)}</small>` : ""}</span>
+    <strong>${escapeHtml(value)}</strong>
+  </div>`;
+
+const signed = (value) => `${value < 0 ? "−" : "+"}${euro.format(Math.abs(value))}`;
+
+// Le voci sommate danno esattamente la cassa mostrata in alto.
+function renderCash(s) {
+  document.querySelector("#cashHero").textContent = euro.format(s.cashAvailable);
+  document.querySelector("#cashNote").textContent = s.advancesOutstanding
+    ? `Soldi disponibili adesso, di cui ${euro.format(s.advancesOutstanding)} da restituire`
+    : "Soldi disponibili adesso";
+  const rows = [
+    ledgerRow("Quote dei soci", signed(s.duesCollected)),
+    ledgerRow("Vendite di patch", signed(s.patchRevenue)),
   ];
-
-  document.querySelector("#kpiGrid").innerHTML = cards
-    .map(([label, value, note]) => `
-      <article class="kpi-card">
-        <span>${escapeHtml(label)}</span>
-        <strong>${escapeHtml(value)}</strong>
-        <small>${escapeHtml(note)}</small>
-      </article>
-    `)
-    .join("");
+  if (s.cashHeldBySellers) rows.push(ledgerRow("Ancora in mano ai venditori", signed(s.patchRevenueInCash - s.patchRevenue)));
+  if (s.advancesReceived) rows.push(ledgerRow("Anticipi ricevuti", signed(s.advancesReceived)));
+  rows.push(
+    ledgerRow("Acquisto delle patch", signed(-s.patchPurchaseCost)),
+    ledgerRow("Spese di categoria", signed(-s.categoryExpenses), "Già tolti i soldi raccolti"),
+    ledgerRow("In cassa", euro.format(s.cashAvailable), "", true),
+  );
+  document.querySelector("#flowList").innerHTML = rows.join("");
 }
 
-function renderManagementResult(summary) {
-  const income = Number(summary.duesCollected || 0) + Number(summary.patchRevenueInCash ?? summary.patchRevenue ?? 0);
-  const expenses = Number(summary.patchPurchaseCost || 0) + Number(summary.categoryExpenses || 0);
-  const result = income - expenses;
-  document.querySelector("#managementIncome").textContent = euro.format(income);
-  document.querySelector("#managementExpenses").textContent = euro.format(expenses);
-  document.querySelector("#managementResult").textContent = euro.format(result);
-  document.querySelector("#managementResult").classList.toggle("is-negative", result < 0);
-}
-
-function renderFlowList(rows) {
-  document.querySelector("#flowList").innerHTML = rows
-    .map((row) => `
-      <div class="flow-item">
-        <span>${escapeHtml(row.Voce)}</span>
-        <strong>${formatByUnit(row.Importo, row.Segno)}</strong>
-      </div>
-    `)
-    .join("");
-}
-
-function renderInventoryList(rows) {
-  const visibleRows = rows.filter((row) => ["Patch acquistate", "Patch vendute", "Patch omaggio", "Patch disponibili"].includes(row.Voce));
-  visibleRows.push({ Voce: "Patch affidate", Valore: siteData.excel.summary.patchEntrusted || 0, Unità: "pezzi" });
-  document.querySelector("#inventoryList").innerHTML = visibleRows
-    .map((row) => `
-      <div class="mini-item">
-        <span>${escapeHtml(row.Voce)}</span>
-        <strong>${formatInventory(row.Valore, row.Unità)}</strong>
-      </div>
-    `)
-    .join("");
+function renderStock(s) {
+  document.querySelector("#stockHero").textContent = integer.format(s.patchAvailable);
+  document.querySelector("#stockNote").textContent = s.patchEntrusted
+    ? `Patch disponibili: ${integer.format(s.patchInStock)} in magazzino e ${integer.format(s.patchEntrusted)} affidate ai venditori`
+    : "Patch disponibili, tutte in magazzino";
+  const parts = [["sold", "Vendute", s.patchSold], ["gift", "Regalate", s.patchGifted], ["left", "Disponibili", Math.max(s.patchAvailable, 0)]];
+  document.querySelector("#stockBar").innerHTML = `
+    <div class="stock" aria-hidden="true">${parts.filter(([, , n]) => n > 0).map(([key, , n]) => `<i class="k-${key}" style="flex:${n}"></i>`).join("")}</div>
+    <div class="ledger">
+      ${parts.map(([key, label, n]) => ledgerRow(`<i class="key k-${key}"></i>${label}`, integer.format(n))).join("")}
+      ${ledgerRow("Acquistate in tutto", integer.format(s.patchPurchased), "", true)}
+    </div>`;
+  document.querySelector("#priceList").innerHTML = [
+    ledgerRow("Patch per gli esterni", euro.format(s.priceExternal)),
+    ledgerRow("Patch per gli interni", euro.format(s.priceInternal)),
+    ledgerRow("Quanto ci costa una patch", euro.format(s.patchUnitCost)),
+    ledgerRow("Quota di iscrizione", euro.format(s.memberFee), "Comprende due patch in omaggio"),
+  ].join("");
+  document.querySelector("#monthlyText").textContent =
+    `In tutto ${euro.format(s.patchRevenue)} incassati: ${euro.format(s.patchRevenueExternal)} dagli esterni e ${euro.format(s.patchRevenueInternal)} dagli interni.`;
 }
 
 const byDateDesc = (field) => (a, b) => (parseItDate(b[field]) || 0) - (parseItDate(a[field]) || 0) || b._riga - a._riga;
 const isGift = (row) => String(row.Tipo ?? "").startsWith("Omaggio");
 
+const patches = (n) => `${integer.format(toAmount(n))} patch`;
+const joined = (parts) => parts.filter(Boolean).join(", ");
+const total = (rows, field) => rows.reduce((sum, row) => sum + toAmount(row[field]), 0);
+const isPaid = (row) => String(row["Stato pagamento"] ?? "").toLowerCase() === "pagato";
+
+// Per ogni tipo: quali righe, come si leggono e cosa si registra dal tasto in fondo.
 const MOVEMENTS = {
   vendite: {
     title: "Vendite",
     date: "Data",
     rows: (excel) => excel.sales.rows.filter((row) => !isGift(row)),
-    text: (s) => `${integer.format(s.patchSold)} patch vendute, ${euro.format(s.patchRevenue)} incassati: ${euro.format(s.patchRevenueExternal)} esterni, ${euro.format(s.patchRevenueInternal)} interni.`,
-    columns: ["Data", "Acquirente", "Quantità", "Prezzo unitario", "Ricavo", "Incassato?", "Metodo", "Venditore", "Note"],
+    text: (s) => `${integer.format(s.patchSold)} patch vendute, ${euro.format(s.patchRevenue)} incassati.`,
+    month: (rows) => euro.format(total(rows, "Ricavo")),
+    item: (row) => ({
+      name: row.Acquirente,
+      meta: joined([`${patches(row["Quantità"])} a ${euro.format(toAmount(row["Prezzo unitario"]))}`, row.Metodo, row.Venditore && `tramite ${row.Venditore}`]),
+      note: row.Note,
+      end: euro.format(toAmount(row.Ricavo)),
+      open: isYesValue(row["Incassato?"]) ? "" : "Da incassare",
+    }),
     empty: "Nessuna vendita registrata.",
+    record: ["vendita", "Registra una vendita"],
   },
   omaggi: {
     title: "Omaggi",
     date: "Data",
     rows: (excel) => excel.sales.rows.filter(isGift),
     text: (s) => `${integer.format(s.patchGifted)} patch regalate. Due patch a ogni socio sono comprese nella quota.`,
-    columns: ["Data", "Acquirente", "Tipo", "Quantità", "Costo stimato", "Note"],
+    month: (rows) => patches(total(rows, "Quantità")),
+    item: (row) => ({
+      name: row.Acquirente,
+      meta: joined([row.Tipo, `costo ${euro.format(toAmount(row["Costo stimato"]))}`]),
+      note: row.Note,
+      end: patches(row["Quantità"]),
+    }),
     empty: "Nessun omaggio registrato.",
+    record: ["omaggio", "Registra un omaggio"],
   },
   riordini: {
     title: "Riordini",
     date: "Data",
     rows: (excel) => excel.purchases.rows,
     text: (s) => `${integer.format(s.patchPurchased)} patch ordinate, ${euro.format(s.patchPurchaseCost)} pagati ai fornitori.`,
-    columns: ["Data", "Fornitore", "Lotto / Descrizione", "Quantità", "Costo unitario", "Costo totale", "Pagato da", "Stato pagamento", "Note"],
+    month: (rows) => euro.format(total(rows, "Costo totale")),
+    item: (row) => ({
+      name: row.Fornitore,
+      meta: joined([row["Lotto / Descrizione"], `${patches(row["Quantità"])} a ${euro.format(toAmount(row["Costo unitario"]))}`, row["Pagato da"] && `pagato da ${row["Pagato da"]}`]),
+      note: row.Note,
+      end: euro.format(toAmount(row["Costo totale"])),
+      open: isPaid(row) ? "" : row["Stato pagamento"] || "Da pagare",
+    }),
     empty: "Nessun riordino registrato.",
+    record: ["riordino", "Registra un riordino"],
   },
   spese: {
     title: "Spese",
     date: "Data",
     rows: (excel) => excel.expenses.rows,
-    text: (s) => `${euro.format(s.categoryExpenses)} di spese nette. Gli importi negativi sono soldi raccolti.`,
-    columns: ["Data", "Categoria", "Descrizione", "Importo", "Pagato da", "Metodo", "Note"],
+    text: (s) => `${euro.format(s.categoryExpenses)} di spese, già tolti i soldi raccolti (in verde).`,
+    month: (rows) => signed(-total(rows.filter((row) => isYesValue(row["Approvata?"])), "Importo")),
+    item: (row) => ({
+      name: row.Descrizione || row.Categoria,
+      meta: joined([row.Categoria, row["Pagato da"] && `${toAmount(row.Importo) < 0 ? "da" : "pagata da"} ${row["Pagato da"]}`, row.Metodo]),
+      note: row.Note,
+      end: signed(-toAmount(row.Importo)),
+      income: toAmount(row.Importo) < 0,
+      open: isYesValue(row["Approvata?"]) ? "" : "Non approvata",
+    }),
     empty: "Nessuna spesa registrata.",
+    record: ["spesa", "Registra una spesa"],
   },
   affidamenti: {
-    title: "Affidamenti",
+    title: "Affidate",
     date: "Data affidamento",
     rows: (excel) => excel.assignments?.rows || [],
-    text: (s) => `${integer.format(s.patchEntrusted || 0)} patch presso i venditori, ${euro.format(s.cashHeldBySellers || 0)} ancora da versare.`,
-    columns: ["Data affidamento", "Venditore", "Quantità affidata", "Quantità venduta", "Quantità restituita", "Patch ancora affidate", "Incasso vendite", "Versato in cassa", "Denaro da versare", "Stato", "Stato / Note"],
+    text: (s) => `Patch date a chi le vende per noi: ${integer.format(s.patchEntrusted || 0)} ancora in giro, ${euro.format(s.cashHeldBySellers || 0)} da versare.`,
+    month: (rows) => patches(total(rows, "Quantità affidata")),
+    item: (row) => ({
+      name: row.Venditore,
+      meta: joined([
+        `${integer.format(toAmount(row["Quantità affidata"]))} affidate`,
+        `${integer.format(row["Quantità venduta"])} vendute`,
+        toAmount(row["Quantità restituita"]) && `${integer.format(toAmount(row["Quantità restituita"]))} restituite`,
+        `${euro.format(toAmount(row["Versato in cassa"]))} versati`,
+      ]),
+      note: row["Stato / Note"],
+      end: euro.format(row["Incasso vendite"]),
+      open: row.Stato === "Chiuso" ? "" : row["Denaro da versare"] > 0 ? `${euro.format(row["Denaro da versare"])} da versare` : `${integer.format(row["Patch ancora affidate"])} ancora affidate`,
+    }),
     empty: "Nessuna patch affidata a venditori.",
   },
 };
 
+const FIRST_ROWS = 12;
+
 function renderMovements() {
+  if (!siteData) return;
   const excel = siteData.excel;
   const view = MOVEMENTS[movementView];
   const query = document.querySelector("#movementSearch").value.trim().toLowerCase();
@@ -275,14 +339,44 @@ function renderMovements() {
     const active = tab.dataset.vista === movementView;
     tab.setAttribute("aria-selected", String(active));
     tab.tabIndex = active ? 0 : -1;
-    const item = MOVEMENTS[tab.dataset.vista];
-    tab.innerHTML = `<span>${item.title}</span><b>${integer.format(item.rows(excel).length)}</b>`;
   });
   document.querySelector("#movementPanel").setAttribute("aria-labelledby", `tab-${movementView}`);
-  document.querySelector("#movementTitle").textContent = view.title;
   document.querySelector("#movementText").textContent = view.text(excel.summary);
+
   const rows = view.rows(excel).filter((row) => !query || matches(row, query)).sort(byDateDesc(view.date));
-  renderDataTable("#movementTable", rows, view.columns, query ? "Nessun movimento trovato." : view.empty);
+  const visible = showAllMovements || query ? rows : rows.slice(0, FIRST_ROWS);
+  const monthOf = (row) => {
+    const date = parseItDate(row[view.date]);
+    return date ? date.toLocaleDateString("it-IT", { month: "long", year: "numeric" }) : "Senza data";
+  };
+  let month = "";
+  document.querySelector("#movementList").innerHTML = visible.length
+    ? visible.map((row) => {
+      const date = parseItDate(row[view.date]);
+      const label = monthOf(row);
+      const head = label === month ? "" : `<h2 class="month">${escapeHtml(label[0].toUpperCase() + label.slice(1))}<span>${escapeHtml(view.month(rows.filter((r) => monthOf(r) === label)))}</span></h2>`;
+      month = label;
+      const item = view.item(row);
+      return `${head}
+        <div class="item">
+          <span class="item-day">${date ? shortDate(date) : ""}</span>
+          <div>
+            <div class="item-name">${escapeHtml(item.name ?? "")}</div>
+            <div class="item-meta">${escapeHtml(item.meta)}</div>
+            ${item.open ? `<span class="tag tag-open">${escapeHtml(item.open)}</span>` : ""}
+          </div>
+          <div class="item-end${item.income ? " is-in" : ""}">${escapeHtml(item.end)}</div>
+          ${item.note ? `<div class="item-meta item-note">${escapeHtml(item.note)}</div>` : ""}
+        </div>`;
+    }).join("")
+    : `<p class="empty">${query ? "Nessun movimento trovato." : view.empty}</p>`;
+
+  const more = document.querySelector("#movementMore");
+  more.hidden = visible.length === rows.length;
+  more.textContent = `Mostra tutti (${integer.format(rows.length)})`;
+  const record = document.querySelector("#movementRecord");
+  record.hidden = !view.record;
+  if (view.record) [record.dataset.registra, record.textContent] = view.record;
 }
 
 // Quello che resta aperto: soldi da incassare o da pagare, quote e omaggi mancanti.
@@ -304,6 +398,9 @@ function renderTodo(excel) {
   excel.assignments.rows.filter((row) => row.Stato !== "Chiuso").forEach((row) => {
     items.push({ text: `${row.Venditore}: ${integer.format(row["Patch ancora affidate"])} patch ancora affidate`, value: euro.format(row["Denaro da versare"]) });
   });
+  const count = document.querySelector("#todoCount");
+  count.hidden = !items.length;
+  count.textContent = items.length;
   document.querySelector("#todoList").innerHTML = items.length
     ? items.map((item) => `
       <div class="todo-item">
@@ -311,125 +408,33 @@ function renderTodo(excel) {
         <strong>${escapeHtml(item.value)}</strong>
         ${item.action ? `<button type="button" class="todo-action" data-sospeso="${item.action}" data-riga="${item.row || ""}" data-nome="${escapeHtml(item.name)}">${item.label}</button>` : ""}
       </div>`).join("")
-    : `<p class="todo-empty">Niente in sospeso: quote, omaggi, incassi e pagamenti sono a posto.</p>`;
+    : `<p class="empty">Niente in sospeso: quote, omaggi, incassi e pagamenti sono a posto.</p>`;
 }
 
 function renderPeople() {
+  if (!siteData) return;
   const query = document.querySelector("#memberSearch").value.trim().toLowerCase();
-  const summary = siteData.excel.summary;
-  document.querySelector("#membersText").textContent = `${summary.membersPaid} soci su ${summary.membersTotal} in regola con la quota.`;
-  renderDataTable(
-    "#peopleTable",
-    memberRows.filter((row) => !query || matches(row, query)),
-    ["ID", "Nome / Cognome", "Quota pagata", "Stato", "Patch omaggio", "Data pagamento", "Metodo", "Note"],
-    "Nessun socio trovato.",
-  );
-}
-
-function renderDataTable(target, rows, columns, emptyText) {
-  const element = document.querySelector(target);
-  if (!rows.length) {
-    element.innerHTML = `<div class="empty-state">${escapeHtml(emptyText)}</div>`;
-    return;
-  }
-
-  element.innerHTML = `
-    <table>
-      <thead>
-        <tr>${columns.map((column) => `<th>${escapeHtml(column)}</th>`).join("")}</tr>
-      </thead>
-      <tbody>
-        ${rows.map((row) => `
-          <tr>
-            ${columns.map((column) => `<td>${formatCell(row[column], column, row)}</td>`).join("")}
-          </tr>
-        `).join("")}
-      </tbody>
-    </table>
-  `;
-}
-
-function renderStatute(statute) {
-  const sections = statute?.sections || [];
-  document.querySelector("#statuteNotice").textContent = statute?.notice || "";
-
-  if (!sections.length) {
-    document.querySelector("#statuteIndex").innerHTML = "";
-    document.querySelector("#statuteContent").innerHTML =
-      `<div class="empty-state">Statuto non disponibile.</div>`;
-    return;
-  }
-
-  document.querySelector("#statuteIndex").innerHTML = sections
-    .map((section, index) => `<a href="#statute-${index}">${escapeHtml(section.title)}</a>`)
-    .join("");
-
-  document.querySelector("#statuteContent").innerHTML = sections
-    .map((section, index) => `
-      <details class="statute-card" id="statute-${index}" ${index < 3 ? "open" : ""}>
-        <summary>${escapeHtml(section.title)}</summary>
-        <div class="statute-body">
-          ${section.blocks.map(renderStatuteBlock).join("")}
-        </div>
-      </details>
-    `)
-    .join("");
-}
-
-function renderStatuteBlock(block) {
-  if (block.type === "paragraph") {
-    return `<p>${escapeHtml(block.text)}</p>`;
-  }
-
-  if (block.rows.length === 1 && block.rows[0].length === 1) {
-    return `<p>${escapeHtml(block.rows[0][0])}</p>`;
-  }
-
-  const [head, ...body] = block.rows;
-  return `
-    <div class="statute-table">
-      <table>
-        <thead><tr>${head.map((cell) => `<th>${escapeHtml(cell)}</th>`).join("")}</tr></thead>
-        <tbody>
-          ${body.map((row) => `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`).join("")}
-        </tbody>
-      </table>
-    </div>
-  `;
-}
-
-function formatCell(value, column, row = {}) {
-  if (value === null || value === undefined || value === "") return "";
-  if (column === "Valore") {
-    return row.Unità === "€" ? euro.format(Number(value) || 0) : escapeHtml(String(value));
-  }
-  if (["Quota dovuta", "Quota pagata", "Anticipo da rimborsare", "Saldo", "Prezzo unitario", "Ricavo", "Costo stimato", "Costo unitario", "Costo totale", "Importo", "Utile lordo", "Incasso vendite", "Versato in cassa", "Denaro da versare"].includes(column)) {
-    return euro.format(Number(value) || 0);
-  }
-  if (column === "Stato" || column === "Stato pagamento" || column === "Stato consegna" || column === "Approvata?" || column === "Incassato?") {
-    return `<span class="status ${statusClass(value)}">${escapeHtml(String(value))}</span>`;
-  }
-  return escapeHtml(String(value));
-}
-
-function statusClass(value) {
-  const normalized = String(value).toLowerCase();
-  if (normalized.includes("pagata") || normalized.includes("pagato") || normalized.includes("chiuso") || normalized === "sì") return "status-paid";
-  if (normalized.includes("parziale") || normalized.includes("affidamento")) return "status-partial";
-  return "status-open";
-}
-
-function formatByUnit(value, sign) {
-  const numeric = Number(value) || 0;
-  if (sign === "Entrata") return `+${euro.format(numeric)}`;
-  if (sign === "Uscita") return `-${euro.format(numeric)}`;
-  return euro.format(numeric);
-}
-
-function formatInventory(value, unit) {
-  const numeric = Number(value) || 0;
-  if (unit === "€") return euro.format(numeric);
-  return `${integer.format(numeric)} ${escapeHtml(unit || "")}`.trim();
+  const s = siteData.excel.summary;
+  document.querySelector("#membersHero").textContent = `${integer.format(s.membersPaid)} su ${integer.format(s.membersTotal)}`;
+  document.querySelector("#membersText").textContent = s.membersPaid === s.membersTotal
+    ? "Tutti in regola con la quota"
+    : `In regola con la quota, mancano ${euro.format(s.duesRemaining)}`;
+  const rows = memberRows.filter((row) => !query || matches(row, query));
+  document.querySelector("#peopleList").innerHTML = rows.length
+    ? rows.map((row) => {
+      const paid = row.Stato === "Pagata";
+      const gifts = toAmount(row["Patch omaggio"]);
+      return `
+        <div class="item person">
+          <div class="item-name">${escapeHtml(row["Nome / Cognome"] ?? "")}</div>
+          <div class="person-tags">
+            <span class="tag${paid ? "" : " tag-open"}">${paid ? "Quota pagata" : escapeHtml(row.Stato || "Da pagare")}</span>
+            <span class="tag${gifts ? "" : " tag-open"}">${gifts ? patches(gifts) : "Patch da dare"}</span>
+          </div>
+          <div class="item-meta">${escapeHtml(joined([`${euro.format(toAmount(row["Quota pagata"]))} versati${row["Data pagamento"] ? ` il ${row["Data pagamento"]}` : ""}`, row.Metodo, row.Note]))}</div>
+        </div>`;
+    }).join("")
+    : `<p class="empty">Nessun socio trovato.</p>`;
 }
 
 function formatDateTime(value) {
@@ -511,6 +516,8 @@ function cumulativeByDay(events) {
   return points;
 }
 
+const chartWidth = (target) => Math.max(target.clientWidth, 280);
+
 function svgFrame(width, height, inner) {
   return `<svg viewBox="0 0 ${width} ${height}" class="chart-svg" role="img">${inner}</svg>`;
 }
@@ -519,7 +526,7 @@ function renderMonthlyChart(excel) {
   const target = document.querySelector("#chartMonthly");
   if (!target) return;
   const sales = collectedSales(excel);
-  if (!sales.length) { target.innerHTML = "<p class=\"chart-empty\">Nessuna vendita incassata.</p>"; return; }
+  if (!sales.length) { target.innerHTML = "<p class=\"empty\">Nessuna vendita incassata.</p>"; return; }
   const first = new Date(Math.min(...sales.map((s) => s.date)));
   const last = new Date(Math.max(...sales.map((s) => s.date)));
   const months = [];
@@ -530,26 +537,26 @@ function renderMonthlyChart(excel) {
     const month = months.find((m) => m.key === `${s.date.getFullYear()}-${s.date.getMonth()}`);
     if (month) month.value += s.amount;
   });
-  const W = 560, H = 280, top = 34, bottom = 40, left = 8, right = 8;
+  const W = chartWidth(target), H = 260, top = 34, bottom = 34, left = 0, right = 0;
   const max = Math.max(...months.map((m) => m.value), 1);
   const slot = (W - left - right) / months.length;
-  const barW = Math.min(56, slot * 0.62);
+  const barW = Math.min(72, slot * 0.7);
   const best = Math.max(...months.map((m) => m.value));
   const bars = months.map((m, i) => {
     const h = (m.value / max) * (H - top - bottom);
     const x = left + slot * i + (slot - barW) / 2;
     const y = H - bottom - h;
-    const cls = m.value === best ? "bar bar-top" : "bar";
+    const cls = m.value === best ? "bar-m bar-top" : "bar-m";
     return `<rect class="${cls}" x="${x}" y="${y}" width="${barW}" height="${Math.max(h, 0)}" rx="4"><title>${m.label}: ${euro.format(m.value)}</title></rect>
       <text class="chart-value" x="${x + barW / 2}" y="${y - 8}" text-anchor="middle">${integer.format(m.value)} €</text>
-      <text class="chart-axis" x="${x + barW / 2}" y="${H - 14}" text-anchor="middle">${m.label}</text>`;
+      <text x="${x + barW / 2}" y="${H - 14}" text-anchor="middle">${m.label}</text>`;
   }).join("");
   target.innerHTML = svgFrame(W, H, `<line class="chart-base" x1="0" x2="${W}" y1="${H - bottom}" y2="${H - bottom}"/>${bars}`);
   target.querySelector("svg").setAttribute("aria-label", "Ricavi incassati per mese: " + months.map((m) => `${m.label} ${integer.format(m.value)} euro`).join(", "));
 }
 
 function lineChart(points, opts) {
-  const W = opts.width || 560, H = 280, top = 30, bottom = 40, left = 10, right = 60;
+  const W = opts.width, H = 260, top = 30, bottom = 34, left = 6, right = 66;
   const minT = points[0].date.getTime(), maxT = points[points.length - 1].date.getTime();
   const values = points.map((p) => p.value).concat(opts.extraValues || []);
   const minV = Math.min(0, ...values), maxV = Math.max(...values, 1);
@@ -563,7 +570,7 @@ function lineChart(points, opts) {
   });
   const lastP = points[points.length - 1];
   const zero = minV < 0 ? `<line class="chart-zero" x1="${left}" x2="${W - right}" y1="${y(0)}" y2="${y(0)}"/>` : "";
-  const ticks = [points[0], lastP].map((p, i) => `<text class="chart-axis" x="${x(p.date.getTime())}" y="${H - 14}" text-anchor="${i ? "end" : "start"}">${shortDate(p.date)}</text>`).join("");
+  const ticks = [points[0], lastP].map((p, i) => `<text x="${x(p.date.getTime())}" y="${H - 14}" text-anchor="${i ? "end" : "start"}">${shortDate(p.date)}</text>`).join("");
   return { W, H, x, y, path, lastP, zero, ticks, left, right };
 }
 
@@ -571,8 +578,8 @@ function renderCashChart(excel) {
   const target = document.querySelector("#chartCash");
   if (!target) return;
   const points = cumulativeByDay(cashEvents(excel));
-  if (points.length < 2) { target.innerHTML = "<p class=\"chart-empty\">Dati insufficienti.</p>"; return; }
-  const c = lineChart(points, {});
+  if (points.length < 2) { target.innerHTML = "<p class=\"empty\">Dati insufficienti.</p>"; return; }
+  const c = lineChart(points, { width: chartWidth(target) });
   const lowest = points.reduce((a, b) => (b.value < a.value ? b : a));
   const inner = `${c.zero}<path class="line line-cash" d="${c.path}"/>
     <circle class="dot" cx="${c.x(c.lastP.date.getTime())}" cy="${c.y(c.lastP.value)}" r="5"/>
@@ -588,6 +595,13 @@ function renderCashChart(excel) {
   target.querySelector("svg").setAttribute("aria-label", `Cassa nel tempo: da ${integer.format(points[0].value)} euro il ${shortDate(points[0].date)} a ${integer.format(c.lastP.value)} euro il ${shortDate(c.lastP.date)}`);
 }
 
+// Il segno sta sulla linea dei costi; la scritta va dalla parte dove la curva non passa.
+function breakEvenMark(x, y, label) {
+  const left = x > 240;
+  return `<circle class="dot dot-red" cx="${x}" cy="${y}" r="7"/>
+    <text class="chart-value" x="${left ? x - 14 : x + 14}" y="${left ? y - 10 : y + 22}" text-anchor="${left ? "end" : "start"}">${label}</text>`;
+}
+
 function renderBreakEvenChart(excel) {
   const target = document.querySelector("#chartBreakEven");
   const text = document.querySelector("#breakEvenText");
@@ -595,15 +609,14 @@ function renderBreakEvenChart(excel) {
   const sales = collectedSales(excel).sort((a, b) => a.date - b.date);
   const costs = (excel.summary.patchPurchaseCost || 0) + (excel.summary.categoryExpenses || 0);
   const points = cumulativeByDay(sales);
-  if (points.length < 2) { target.innerHTML = "<p class=\"chart-empty\">Dati insufficienti.</p>"; return; }
-  const c = lineChart(points, { width: 1120, extraValues: [costs] });
+  if (points.length < 2) { target.innerHTML = "<p class=\"empty\">Dati insufficienti.</p>"; return; }
+  const c = lineChart(points, { width: chartWidth(target), extraValues: [costs] });
   const crossing = points.find((p) => p.value >= costs);
   const cy = c.y(costs);
   const inner = `<line class="line-costs" x1="${c.left}" x2="${c.W - c.right}" y1="${cy}" y2="${cy}"/>
-    <text class="chart-note" x="${c.left + 4}" y="${cy - 8}">Costi totali ${integer.format(costs)} € (lotto e spese)</text>
+    <text x="${c.left + 4}" y="${cy - 8}">Costi: ${integer.format(costs)} €</text>
     <path class="line line-revenue" d="${c.path}"/>
-    ${crossing ? `<circle class="dot dot-red" cx="${c.x(crossing.date.getTime())}" cy="${c.y(crossing.value)}" r="7"/>
-    <text class="chart-value" x="${c.x(crossing.date.getTime())}" y="${c.y(crossing.value) - 14}" text-anchor="middle">Pareggio: ${shortDate(crossing.date)}</text>` : ""}
+    ${crossing ? breakEvenMark(c.x(crossing.date.getTime()), cy, `Pareggio: ${shortDate(crossing.date)}`) : ""}
     <circle class="dot" cx="${c.x(c.lastP.date.getTime())}" cy="${c.y(c.lastP.value)}" r="5"/>
     <text class="chart-value" x="${c.x(c.lastP.date.getTime()) + 8}" y="${c.y(c.lastP.value) + 5}">${integer.format(c.lastP.value)} €</text>
     ${c.ticks}`;
