@@ -1,8 +1,10 @@
 const DATA_URL = `statuto.json?v=${Date.now()}`;
-const CACHE_KEY = "calottino-site-data";
+const CACHE_KEY = "calottino-site-data-2";
 
 let siteData;
 let memberRows = [];
+let statuteBase = null;
+let movementView = "vendite";
 
 const euro = new Intl.NumberFormat("it-IT", {
   style: "currency",
@@ -27,6 +29,7 @@ async function init() {
     } catch {
       // statuto.json contiene solo lo statuto e i titoli della pagina.
     }
+    statuteBase = baseData;
     siteData = await window.loadSheetData(baseData);
     saveCachedData(siteData);
     memberRows = siteData.excel.people.rows;
@@ -37,6 +40,17 @@ async function init() {
     loadCachedData(error);
   }
 }
+
+// Usato dopo ogni registrazione: rilegge il foglio e ridisegna la pagina.
+async function reloadData() {
+  siteData = await window.loadSheetData(statuteBase || { statute: siteData?.statute });
+  saveCachedData(siteData);
+  memberRows = siteData.excel.people.rows;
+  hideDataBanner();
+  renderAll();
+}
+
+window.calottino = { reload: reloadData, get data() { return siteData?.excel; } };
 
 function loadCachedData(error) {
   const cached = readCachedData();
@@ -100,19 +114,36 @@ function hideDataBanner() {
   banner.hidden = true;
 }
 
+function matches(row, query) {
+  return Object.entries(row).some(([key, value]) => key !== "_riga" && String(value ?? "").toLowerCase().includes(query));
+}
+
 function bindEvents() {
-  const search = document.querySelector("#memberSearch");
-  search.addEventListener("input", () => {
-    const query = search.value.trim().toLowerCase();
-    const filtered = memberRows.filter((row) => {
-      return Object.values(row).some((value) => String(value ?? "").toLowerCase().includes(query));
+  document.querySelector("#memberSearch").addEventListener("input", renderPeople);
+  document.querySelector("#movementSearch").addEventListener("input", renderMovements);
+
+  const tabs = [...document.querySelectorAll("#movementTabs [data-vista]")];
+  tabs.forEach((tab, index) => {
+    tab.addEventListener("click", () => showMovements(tab.dataset.vista));
+    tab.addEventListener("keydown", (event) => {
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      const next = tabs[(index + step + tabs.length) % tabs.length];
+      next.focus();
+      next.click();
     });
-    renderPeople(filtered);
   });
 
-  document.querySelector('.main-nav a[href="#quote"]')?.addEventListener("click", () => {
+  document.querySelector('.main-nav a[href="#soci"]')?.addEventListener("click", () => {
     document.querySelector("#membersDetails").open = true;
   });
+}
+
+function showMovements(view) {
+  movementView = view;
+  document.querySelector("#movementSearch").value = "";
+  renderMovements();
 }
 
 function renderAll() {
@@ -126,14 +157,11 @@ function renderAll() {
 
   renderKpis(summary);
   renderManagementResult(summary);
-  renderFlowList(excel.flows.rows);
+  renderFlowList(excel.flows.rows.filter((row) => !/^(Cassa disponibile|Ricavi patch (esterni|interni))/.test(row.Voce)));
   renderInventoryList(excel.inventory.rows);
-  renderPatchDashboard(summary);
-  renderPeople(memberRows);
-  renderDataTable("#assignmentsTable", excel.assignments?.rows || [], ["Data affidamento", "Venditore", "Quantità affidata", "Quantità venduta", "Quantità restituita", "Patch ancora affidate", "Incasso vendite", "Versato in cassa", "Denaro da versare", "Stato", "Stato / Note"], "Nessuna patch affidata a venditori.");
-  renderDataTable("#salesTable", excel.sales.rows, ["Data", "Acquirente", "Venditore", "Tipo", "Quantità", "Prezzo unitario", "Ricavo", "Utile lordo", "Incassato?", "Metodo", "Note"], "Nessuna vendita registrata.");
-  renderDataTable("#purchasesTable", excel.purchases.rows, ["Data", "Fornitore", "Lotto / Descrizione", "Quantità", "Costo unitario", "Costo totale", "Stato pagamento"], "Nessun acquisto registrato.");
-  renderDataTable("#expensesTable", excel.expenses.rows, ["Data", "Categoria", "Descrizione", "Importo", "Pagato da", "Metodo", "Approvata?", "Note"], "Nessuna spesa registrata.");
+  renderTodo(excel);
+  renderMovements();
+  renderPeople();
   const visibleParameters = excel.parameters.rows.filter((row) => !String(row.Voce || "").includes("Margine unitario"));
   renderDataTable("#parametersTable", visibleParameters, ["Voce", "Valore", "Unità", "Note"], "Nessun parametro disponibile.");
   renderStatute(siteData.statute);
@@ -144,6 +172,8 @@ function renderKpis(summary) {
   const cards = [
     ["Ricavi patch", euro.format(summary.patchRevenue), `${euro.format(summary.patchRevenueExternal || 0)} esterni, ${euro.format(summary.patchRevenueInternal || 0)} interni`],
     ["Patch disponibili", integer.format(summary.patchAvailable), `${integer.format(summary.patchInStock ?? summary.patchAvailable)} in magazzino, ${integer.format(summary.patchEntrusted || 0)} affidate`],
+    ["Patch vendute", integer.format(summary.patchSold), `${integer.format(summary.salesCount)} vendite registrate`],
+    ["Patch omaggio", integer.format(summary.patchGifted), "Iscrizioni e altri omaggi"],
   ];
 
   document.querySelector("#kpiGrid").innerHTML = cards
@@ -179,7 +209,7 @@ function renderFlowList(rows) {
 }
 
 function renderInventoryList(rows) {
-  const visibleRows = rows.filter((row) => ["Patch acquistate", "Patch vendute", "Patch disponibili"].includes(row.Voce));
+  const visibleRows = rows.filter((row) => ["Patch acquistate", "Patch vendute", "Patch omaggio", "Patch disponibili"].includes(row.Voce));
   visibleRows.push({ Voce: "Patch affidate", Valore: siteData.excel.summary.patchEntrusted || 0, Unità: "pezzi" });
   document.querySelector("#inventoryList").innerHTML = visibleRows
     .map((row) => `
@@ -191,66 +221,108 @@ function renderInventoryList(rows) {
     .join("");
 }
 
-function renderPatchDashboard(summary) {
-  const summaryTarget = document.querySelector("#patch-summary");
-  const quickStatsTarget = document.querySelector("#patchQuickStats");
-  if (!summaryTarget || !quickStatsTarget) return;
+const byDateDesc = (field) => (a, b) => (parseItDate(b[field]) || 0) - (parseItDate(a[field]) || 0) || b._riga - a._riga;
+const isGift = (row) => String(row.Tipo ?? "").startsWith("Omaggio");
 
-  const cards = [
-    [
-      "Magazzino centrale",
-      integer.format(summary.patchInStock ?? summary.patchAvailable ?? 0),
-      `${integer.format(summary.patchEntrusted || 0)} affidate, ${integer.format(summary.patchSold || 0)} vendute`,
-    ],
-    [
-      "Presso i venditori",
-      integer.format(summary.patchEntrusted || 0),
-      `${euro.format(summary.cashHeldBySellers || 0)} ancora da versare`,
-    ],
-    [
-      "Vendite registrate",
-      integer.format(summary.salesCount || 0),
-      `${euro.format(summary.patchRevenue || 0)} incassati`,
-    ],
-    [
-      "Ricavi divisi",
-      euro.format(summary.patchRevenue || 0),
-      `${euro.format(summary.patchRevenueExternal || 0)} esterni, ${euro.format(summary.patchRevenueInternal || 0)} interni`,
-    ],
-  ];
+const MOVEMENTS = {
+  vendite: {
+    title: "Vendite",
+    date: "Data",
+    rows: (excel) => excel.sales.rows.filter((row) => !isGift(row)),
+    text: (s) => `${integer.format(s.patchSold)} patch vendute, ${euro.format(s.patchRevenue)} incassati: ${euro.format(s.patchRevenueExternal)} esterni, ${euro.format(s.patchRevenueInternal)} interni.`,
+    columns: ["Data", "Acquirente", "Quantità", "Prezzo unitario", "Ricavo", "Incassato?", "Metodo", "Venditore", "Note"],
+    empty: "Nessuna vendita registrata.",
+  },
+  omaggi: {
+    title: "Omaggi",
+    date: "Data",
+    rows: (excel) => excel.sales.rows.filter(isGift),
+    text: (s) => `${integer.format(s.patchGifted)} patch regalate. Due patch a ogni socio sono comprese nella quota.`,
+    columns: ["Data", "Acquirente", "Tipo", "Quantità", "Costo stimato", "Note"],
+    empty: "Nessun omaggio registrato.",
+  },
+  riordini: {
+    title: "Riordini",
+    date: "Data",
+    rows: (excel) => excel.purchases.rows,
+    text: (s) => `${integer.format(s.patchPurchased)} patch ordinate, ${euro.format(s.patchPurchaseCost)} pagati ai fornitori.`,
+    columns: ["Data", "Fornitore", "Lotto / Descrizione", "Quantità", "Costo unitario", "Costo totale", "Pagato da", "Stato pagamento", "Note"],
+    empty: "Nessun riordino registrato.",
+  },
+  spese: {
+    title: "Spese",
+    date: "Data",
+    rows: (excel) => excel.expenses.rows,
+    text: (s) => `${euro.format(s.categoryExpenses)} di spese nette. Gli importi negativi sono soldi raccolti.`,
+    columns: ["Data", "Categoria", "Descrizione", "Importo", "Pagato da", "Metodo", "Note"],
+    empty: "Nessuna spesa registrata.",
+  },
+  affidamenti: {
+    title: "Affidamenti",
+    date: "Data affidamento",
+    rows: (excel) => excel.assignments?.rows || [],
+    text: (s) => `${integer.format(s.patchEntrusted || 0)} patch presso i venditori, ${euro.format(s.cashHeldBySellers || 0)} ancora da versare.`,
+    columns: ["Data affidamento", "Venditore", "Quantità affidata", "Quantità venduta", "Quantità restituita", "Patch ancora affidate", "Incasso vendite", "Versato in cassa", "Denaro da versare", "Stato", "Stato / Note"],
+    empty: "Nessuna patch affidata a venditori.",
+  },
+};
 
-  summaryTarget.innerHTML = cards
-    .map(([label, value, note]) => `
-      <article class="patch-summary-card">
-        <span>${escapeHtml(label)}</span>
-        <strong>${escapeHtml(value)}</strong>
-        <small>${escapeHtml(note)}</small>
-      </article>
-    `)
-    .join("");
-
-  const quickStats = [
-    ["Vendite", integer.format(summary.salesCount || 0)],
-    ["In magazzino", integer.format(summary.patchInStock ?? summary.patchAvailable ?? 0)],
-    ["Da versare", euro.format(summary.cashHeldBySellers || 0)],
-  ];
-
-  quickStatsTarget.innerHTML = quickStats
-    .map(([label, value]) => `
-      <div class="patch-quick-stat">
-        <span>${escapeHtml(label)}</span>
-        <strong>${escapeHtml(value)}</strong>
-      </div>
-    `)
-    .join("");
+function renderMovements() {
+  const excel = siteData.excel;
+  const view = MOVEMENTS[movementView];
+  const query = document.querySelector("#movementSearch").value.trim().toLowerCase();
+  document.querySelectorAll("#movementTabs [data-vista]").forEach((tab) => {
+    const active = tab.dataset.vista === movementView;
+    tab.setAttribute("aria-selected", String(active));
+    tab.tabIndex = active ? 0 : -1;
+    const item = MOVEMENTS[tab.dataset.vista];
+    tab.innerHTML = `<span>${item.title}</span><b>${integer.format(item.rows(excel).length)}</b>`;
+  });
+  document.querySelector("#movementPanel").setAttribute("aria-labelledby", `tab-${movementView}`);
+  document.querySelector("#movementTitle").textContent = view.title;
+  document.querySelector("#movementText").textContent = view.text(excel.summary);
+  const rows = view.rows(excel).filter((row) => !query || matches(row, query)).sort(byDateDesc(view.date));
+  renderDataTable("#movementTable", rows, view.columns, query ? "Nessun movimento trovato." : view.empty);
 }
 
-function renderPeople(rows) {
+// Quello che resta aperto: soldi da incassare o da pagare, quote e omaggi mancanti.
+function renderTodo(excel) {
+  const items = [];
+  excel.sales.rows.filter((row) => !isGift(row) && !isYesValue(row["Incassato?"])).forEach((row) => {
+    items.push({ text: `${row.Acquirente}: vendita del ${row.Data} da incassare`, value: euro.format(toAmount(row.Ricavo)), action: "incassa", row: row._riga, name: row.Acquirente, label: "Incassata" });
+  });
+  excel.purchases.rows.filter((row) => String(row["Stato pagamento"] ?? "").toLowerCase() !== "pagato").forEach((row) => {
+    items.push({ text: `Riordino del ${row.Data} da ${row.Fornitore} da pagare`, value: euro.format(toAmount(row["Costo totale"])), action: "paga", row: row._riga, name: row.Fornitore, label: "Pagato" });
+  });
+  excel.people.rows.forEach((row) => {
+    const name = row["Nome / Cognome"];
+    if (toAmount(row["Quota pagata"]) < toAmount(row["Quota dovuta"])) {
+      items.push({ text: `${name}: quota da pagare`, value: euro.format(toAmount(row["Quota dovuta"]) - toAmount(row["Quota pagata"])), action: "socio", name, label: "Pagata" });
+    }
+    if (!row["Patch omaggio"]) items.push({ text: `${name}: patch omaggio da consegnare`, value: "2 patch", action: "omaggio", name, label: "Consegnate" });
+  });
+  excel.assignments.rows.filter((row) => row.Stato !== "Chiuso").forEach((row) => {
+    items.push({ text: `${row.Venditore}: ${integer.format(row["Patch ancora affidate"])} patch ancora affidate`, value: euro.format(row["Denaro da versare"]) });
+  });
+  document.querySelector("#todoList").innerHTML = items.length
+    ? items.map((item) => `
+      <div class="todo-item">
+        <span>${escapeHtml(item.text)}</span>
+        <strong>${escapeHtml(item.value)}</strong>
+        ${item.action ? `<button type="button" class="todo-action" data-sospeso="${item.action}" data-riga="${item.row || ""}" data-nome="${escapeHtml(item.name)}">${item.label}</button>` : ""}
+      </div>`).join("")
+    : `<p class="todo-empty">Niente in sospeso: quote, omaggi, incassi e pagamenti sono a posto.</p>`;
+}
+
+function renderPeople() {
+  const query = document.querySelector("#memberSearch").value.trim().toLowerCase();
+  const summary = siteData.excel.summary;
+  document.querySelector("#membersText").textContent = `${summary.membersPaid} soci su ${summary.membersTotal} in regola con la quota.`;
   renderDataTable(
     "#peopleTable",
-    rows,
-    ["ID", "Nome / Cognome", "Quota dovuta", "Quota pagata", "Anticipo da rimborsare", "Saldo", "Stato", "Data pagamento", "Metodo", "Note"],
-    "Nessun componente trovato.",
+    memberRows.filter((row) => !query || matches(row, query)),
+    ["ID", "Nome / Cognome", "Quota pagata", "Stato", "Patch omaggio", "Data pagamento", "Metodo", "Note"],
+    "Nessun socio trovato.",
   );
 }
 
@@ -331,7 +403,7 @@ function formatCell(value, column, row = {}) {
   if (column === "Valore") {
     return row.Unità === "€" ? euro.format(Number(value) || 0) : escapeHtml(String(value));
   }
-  if (["Quota dovuta", "Quota pagata", "Anticipo da rimborsare", "Saldo", "Prezzo unitario", "Ricavo", "Costo unitario", "Costo totale", "Importo", "Utile lordo", "Incasso vendite", "Versato in cassa", "Denaro da versare"].includes(column)) {
+  if (["Quota dovuta", "Quota pagata", "Anticipo da rimborsare", "Saldo", "Prezzo unitario", "Ricavo", "Costo stimato", "Costo unitario", "Costo totale", "Importo", "Utile lordo", "Incasso vendite", "Versato in cassa", "Denaro da versare"].includes(column)) {
     return euro.format(Number(value) || 0);
   }
   if (column === "Stato" || column === "Stato pagamento" || column === "Stato consegna" || column === "Approvata?" || column === "Incassato?") {

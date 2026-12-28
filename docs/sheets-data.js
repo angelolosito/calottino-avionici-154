@@ -117,6 +117,7 @@
         row[header] = cleanValue(line[index]);
       });
       const keys = requiredHeaders || headers;
+      row._riga = r + 1;
       if (keys.some((key) => present(row[key]))) rows.push(row);
     }
     return {
@@ -169,8 +170,9 @@
       headers: ["Voce", "Valore", "Unità", "Note"],
       rows: [
         { Voce: "Patch acquistate", Valore: s.patchPurchased, "Unità": "pezzi", Note: "Totale inserito in Acquisti_Patch" },
-        { Voce: "Patch vendute", Valore: s.patchSold, "Unità": "pezzi", Note: "Totale inserito in Vendite_Patch" },
-        { Voce: "Patch disponibili", Valore: s.patchAvailable, "Unità": "pezzi", Note: "Acquistate - vendute" },
+        { Voce: "Patch vendute", Valore: s.patchSold, "Unità": "pezzi", Note: "Vendite, esclusi gli omaggi" },
+        { Voce: "Patch omaggio", Valore: s.patchGifted, "Unità": "pezzi", Note: "Omaggi di iscrizione e altri omaggi" },
+        { Voce: "Patch disponibili", Valore: s.patchAvailable, "Unità": "pezzi", Note: "Acquistate - vendute - omaggi" },
         { Voce: "Break-even acquisti a prezzo esterni", Valore: s.breakEvenPatchesExternal, "Unità": "pezzi", Note: "Patch da vendere a prezzo esterni per coprire il costo acquisti" },
         { Voce: "Margine unitario esterni", Valore: s.patchUnitMarginExternal, "Unità": "€", Note: "Prezzo esterni - costo unitario" },
         { Voce: "Break-even acquisti a prezzo interni", Valore: s.breakEvenPatchesInternal, "Unità": "pezzi", Note: "Patch da vendere a prezzo interni per coprire il costo acquisti" },
@@ -188,6 +190,12 @@
     const parameters = tableFromSheet(grids.Parametri, "Parametri", 3, ["Voce"]);
 
     const memberRows = people.rows;
+    const nameKey = (value) => String(value ?? "").normalize("NFD").replace(/[^A-Za-z0-9]/g, "").toLowerCase();
+    memberRows.forEach((member) => {
+      member["Patch omaggio"] = sales.rows
+        .filter((row) => row.Tipo === "Omaggio iscrizione" && nameKey(row.Acquirente) === nameKey(member["Nome / Cognome"]))
+        .reduce((total, row) => total + number(row["Quantità"]), 0);
+    });
     const purchaseRows = purchases.rows;
     const saleRows = sales.rows;
     const expenseRows = expenses.rows;
@@ -206,8 +214,10 @@
     const internalMargin = parameterValue(parameterRows, "Margine unitario patch Interni");
 
     const patchPurchased = sum(purchaseRows, (row) => number(row["Quantità"]));
-    const patchSold = sum(saleRows, (row) => number(row["Quantità"]));
-    const patchAvailable = patchPurchased - patchSold;
+    const patchSold = sum(saleRows.filter((row) => !String(row.Tipo ?? "").startsWith("Omaggio")), (row) => number(row["Quantità"]));
+    const isGift = (row) => String(row.Tipo ?? "").startsWith("Omaggio");
+    const patchGifted = sum(saleRows.filter(isGift), (row) => number(row["Quantità"]));
+    const patchAvailable = patchPurchased - patchSold - patchGifted;
     const patchPurchaseCost = sum(
       purchaseRows.filter((row) => isYes(row["Stato pagamento"]) || String(row["Stato pagamento"] ?? "").toLowerCase() === "parziale"),
       (row) => number(row["Costo totale"]),
@@ -270,6 +280,11 @@
       patchGrossProfit,
       patchPurchased,
       patchSold,
+      patchGifted,
+      patchUnitCost: parameterValue(parameterRows, "Costo unitario patch"),
+      priceExternal: externalPrice,
+      priceInternal: internalPrice,
+      memberFee: parameterValue(parameterRows, "Quota iniziale"),
       patchAvailable,
       patchInStock,
       patchEntrusted,
@@ -287,7 +302,8 @@
       duesRemaining: Math.max(dueTotal - paidTotal, 0),
       duesCompletionRate: dueTotal ? Math.round((paidTotal / dueTotal) * 1000) / 10 : 0,
       purchasesCount: purchaseRows.length,
-      salesCount: saleRows.length,
+      salesCount: saleRows.filter((row) => !isGift(row)).length,
+      giftsCount: saleRows.filter(isGift).length,
       assignmentsCount: assignmentViewRows.length,
       expensesCount: expenseRows.length,
     };
