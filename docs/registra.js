@@ -4,7 +4,7 @@
  * nome e PIN e scrive nel foglio. Qui non c'è nessun segreto.
  */
 (function () {
-  const API_URL = "";
+  const API_URL = "https://script.google.com/macros/s/AKfycbzPhLISuOIJGtq4Wm1FW3MvQG2DATqQeHikBp9CppMyAwoaFJ0OBjYq0yeB5PmM0Q1J/exec";
   const KEY = "calottino-accesso";
   const METODI = ["PayPal", "Contanti", "Satispay", "Bonifico", "Revolut Angelo", "Altro"];
   const CATEGORIE = ["Pranzo di categoria", "Regali/Lieti eventi", "Materiale ufficio", "Internet/WiFi", "Patch/acquisti", "Altro"];
